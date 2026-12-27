@@ -220,8 +220,8 @@ base Pro releases small.
 
 Windows v1.0.0 downloads:
 
-- **Lite:** [Setup installer](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Lite-1.0.0-Setup-x64.exe) · [Portable](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Lite-1.0.0-Portable-x64.exe)
-- **Pro:** [Setup installer](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Pro-1.0.0-Setup-x64.exe) · [Portable](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Pro-1.0.0-Portable-x64.exe)
+- **Lite:** [Setup installer](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim.Lite-1.0.0-Setup-x64.exe) · [Portable](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim.Lite-1.0.0-Portable-x64.exe)
+- **Pro:** [Setup installer](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim.Pro-1.0.0-Setup-x64.exe) · [Portable](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim.Pro-1.0.0-Portable-x64.exe)
 
 ## Project status
 
