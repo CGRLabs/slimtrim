@@ -105,6 +105,34 @@ class AudioEngine {
     return true;
   }
 
+  /**
+   * Replace a processed range with per-channel PCM and record it for undo.
+   * @param {number} startSample
+   * @param {number} endSample
+   * @param {Float32Array[]} channelSamples
+   * @returns {boolean} Whether the replacement was accepted.
+   */
+  replaceRange(startSample, endSample, channelSamples) {
+    const range = this._normalizeRange(startSample, endSample);
+    if (!range || !Array.isArray(channelSamples) || channelSamples.length !== this._buffer.numberOfChannels) {
+      return false;
+    }
+    const expectedLength = range.end - range.start;
+    const replacements = channelSamples.map((samples) =>
+      samples instanceof Float32Array && samples.length === expectedLength ? samples.slice() : null
+    );
+    if (replacements.some((samples) => samples === null)) return false;
+
+    this._pushOp({
+      type: 'process',
+      start: range.start,
+      end: range.end,
+      effect: 'replace-audio',
+      value: replacements,
+    });
+    return true;
+  }
+
   /** Remove detected silent regions in the current buffer. */
   removeSilence(options = {}) {
     if (!this._buffer) return 0;
@@ -412,6 +440,17 @@ class AudioEngine {
     const start = Math.max(0, Math.min(buffer.length, op.start));
     const end = Math.max(start, Math.min(buffer.length, op.end));
     const out = this._sliceBuffer(buffer, 0, buffer.length);
+
+    if (op.effect === 'replace-audio') {
+      if (!Array.isArray(op.value) || op.value.length !== out.numberOfChannels ||
+          op.value.some((samples) => !(samples instanceof Float32Array) || samples.length !== end - start)) {
+        throw new Error('replace-audio: invalid replacement samples.');
+      }
+      for (let ch = 0; ch < out.numberOfChannels; ch++) {
+        out.getChannelData(ch).set(op.value[ch], start);
+      }
+      return out;
+    }
 
     if (op.effect === 'reverse') {
       for (let ch = 0; ch < out.numberOfChannels; ch++) {

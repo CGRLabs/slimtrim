@@ -17,7 +17,12 @@ const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path;
 
 const execFileAsync = promisify(execFile);
 
-const variant = process.env.SLIMTRIM_VARIANT === 'lite' ? 'lite' : 'pro';
+const requestedVariant = process.env.SLIMTRIM_VARIANT;
+const packagedIdentity = (app.getName() + ' ' + path.basename(process.execPath)).toLowerCase();
+const variant = requestedVariant === 'lite' ||
+  (requestedVariant !== 'pro' && packagedIdentity.includes('lite'))
+  ? 'lite'
+  : 'pro';
 const APP_TITLE = variant === 'lite' ? 'SlimTrim Lite' : 'SlimTrim Pro';
 const WINDOW_BG = '#0e1014'; // matches --bg in css/style.css (no white flash)
 

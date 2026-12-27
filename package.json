@@ -23,7 +23,7 @@
   "build": {
     "appId": "com.cgrlabs.slimtrim",
     "copyright": "CGRLabs",
-    "artifactName": "SlimTrim-${version}-Setup-${arch}.${ext}",
+    "artifactName": "${productName}-${version}-Setup-${arch}.${ext}",
     "directories": {
       "output": "dist"
     },
@@ -63,7 +63,7 @@
       "shortcutName": "SlimTrim"
     },
     "portable": {
-      "artifactName": "SlimTrim-${version}-Portable-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-Portable-${arch}.${ext}"
     }
   },
   "devDependencies": {
@@ -77,6 +77,6 @@
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@huggingface/transformers": "4.3.2",
-    "onnxruntime-node": "1.23.2"
+    "onnxruntime-node": "1.31.1"
   }
 }

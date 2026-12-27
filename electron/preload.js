@@ -15,6 +15,15 @@ contextBridge.exposeInMainWorld('slimtrimAddons', {
       ipcRenderer.removeListener('addon-inference-progress', listener);
     });
   },
+  enhance: (channels, sampleRate, onProgress) => {
+    const listener = (_event, progress) => {
+      if (onProgress) onProgress(progress);
+    };
+    ipcRenderer.on('addon-inference-progress', listener);
+    return ipcRenderer.invoke('addons:enhance', channels.map((channel) => channel.slice()), sampleRate).finally(() => {
+      ipcRenderer.removeListener('addon-inference-progress', listener);
+    });
+  },
   extractAudioFromVideo: (file) => ipcRenderer.invoke('media:extract-video-audio', webUtils.getPathForFile(file)),
   onProgress: (callback) => {
     const listener = (_event, progress) => callback(progress);

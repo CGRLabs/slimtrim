@@ -62,6 +62,7 @@
     btnGate: $('btn-gate'),
     btnReverse: $('btn-reverse'),
     btnRemoveSilence: $('btn-remove-silence'),
+    btnNoiseReduction: $('btn-noise-reduction'),
     btnVad: $('btn-vad'),
     btnTranscribe: $('btn-transcribe'),
     transcriptPanel: $('transcript-panel'),
@@ -92,6 +93,7 @@
     unit: 'ms',      // 'ms' | 'samples'
     playing: false,
     exporting: false,
+    noiseReducing: false,
   };
 
   // Playback handles (created lazily on first play).
@@ -290,8 +292,8 @@
       accelerator: 'CPU / WebGPU', status: 'planned', description: 'Speech, music, and ambient-noise boundaries.',
     },
     noise: {
-      name: 'Noise reduction', type: 'model', size: '~4.1 MB', license: 'Model license pending',
-      accelerator: 'CPU / WebAssembly', status: 'planned', description: 'Steady background-noise reduction for voice.',
+      name: 'Noise reduction', type: 'model', size: '~0.8 MB', license: 'MIT',
+      accelerator: 'CPU', status: 'planned', description: 'UL-UNAS local speech enhancement.',
     },
     transcription: {
       name: 'Speech transcription', type: 'model', size: '~41 MB download', license: 'Apache-2.0',
@@ -329,6 +331,7 @@
       button.classList.toggle('is-installed', addon.status === 'installed');
       button.disabled = addon.type === 'bundled' ||
         (hasBrowserRuntime && feature === 'transcription') ||
+        (feature === 'noise' && state.noiseReducing) ||
         (addon.status !== 'available' && addon.status !== 'installed');
       button.title = addon.name + ' · ' + addon.size + ' · ' + addon.license + ' · ' + addon.accelerator;
 
@@ -338,6 +341,17 @@
         card.setAttribute('aria-label', addon.name + ', ' + addon.size + ', ' + addon.status);
       }
     });
+    syncNoiseReductionButton();
+  }
+
+  function syncNoiseReductionButton() {
+    if (!els.btnNoiseReduction) return;
+    const installed = addonRegistry.noise.status === 'installed';
+    els.btnNoiseReduction.disabled = !engine.buffer || !window.slimtrimAddons || !installed || state.noiseReducing;
+    els.btnNoiseReduction.textContent = state.noiseReducing ? 'Reducing…' : 'Reduce noise';
+    els.btnNoiseReduction.title = installed
+      ? 'Reduce noise in the selection or whole file (on-device)'
+      : 'Install Noise reduction from Tools & add-ons first';
   }
 
   window.addEventListener('slimtrim-web-runtime-ready', syncAddonCards);
@@ -400,7 +414,8 @@
     [els.btnPlay, els.btnStop, els.btnZoomIn, els.btnZoomOut, els.btnZoomFit,
       els.btnExport, els.selStart, els.selEnd, els.btnSelectAll,
       els.btnNormalize, els.btnFadeIn, els.btnFadeOut, els.btnGate,
-      els.btnReverse, els.btnRemoveSilence, els.btnVad, els.btnTranscribe].forEach((el) => { el.disabled = !enabled; });
+      els.btnReverse, els.btnRemoveSilence, els.btnNoiseReduction, els.btnVad, els.btnTranscribe].forEach((el) => { el.disabled = !enabled; });
+    syncNoiseReductionButton();
     if (enabled) syncHistoryButtons();
     syncMenus();
   }
@@ -603,6 +618,47 @@
     }
     refreshBuffer({ refit: true });
     setStatus('removed silence · ' + (removed / sampleRate()).toFixed(3) + ' seconds');
+  }
+
+  async function doNoiseReduction() {
+    if (!engine.buffer || state.noiseReducing) return;
+    if (!window.slimtrimAddons || addonRegistry.noise.status !== 'installed') {
+      setStatus('install Noise reduction from Tools & add-ons first', true);
+      return;
+    }
+
+    const range = selectionOrAll();
+    const sourceBuffer = engine.buffer;
+    const channels = Array.from({ length: sourceBuffer.numberOfChannels }, (_, channel) =>
+      sourceBuffer.getChannelData(channel).slice(range.start, range.end)
+    );
+
+    state.noiseReducing = true;
+    syncNoiseReductionButton();
+    syncAddonCards();
+    setStatus('reducing noise locally …');
+    try {
+      const enhanced = await window.slimtrimAddons.enhance(channels, sourceBuffer.sampleRate, (progress) => {
+        if (progress && progress.id === 'noise' && Number.isFinite(progress.progress)) {
+          setStatus('reducing noise locally · ' + Math.round(progress.progress * 100) + '%');
+        }
+      });
+      if (engine.buffer !== sourceBuffer) {
+        throw new Error('The audio changed during noise reduction; the result was discarded.');
+      }
+      if (!Array.isArray(enhanced) ||
+          !engine.replaceRange(range.start, range.end, enhanced.map((channel) => Float32Array.from(channel)))) {
+        throw new Error('Noise reduction returned audio with an unexpected shape.');
+      }
+      refreshBuffer({ refit: false });
+      setStatus('noise reduced · undo is available');
+    } catch (error) {
+      setStatus('noise reduction failed: ' + (error && error.message ? error.message : error), true);
+    } finally {
+      state.noiseReducing = false;
+      syncNoiseReductionButton();
+      syncAddonCards();
+    }
   }
 
   function doUndo() {
@@ -1003,6 +1059,7 @@
   });
   els.btnReverse.addEventListener('click', () => doProcess('reverse'));
   els.btnRemoveSilence.addEventListener('click', doRemoveSilence);
+  els.btnNoiseReduction.addEventListener('click', doNoiseReduction);
   els.btnVad.addEventListener('click', async () => {
     if (!engine.buffer || !window.slimtrimAddons) return;
     const pcm = engine.buffer.getChannelData(0).slice();

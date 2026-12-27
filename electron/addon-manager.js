@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { app, net, ipcMain } = require('electron');
 
+let noiseSessionPromise = null;
+
 const ADDON_ROOT = () => path.join(app.getPath('userData'), 'addons');
 
 const PACKAGES = {
@@ -16,6 +18,18 @@ const PACKAGES = {
       {
         name: 'model.onnx',
         url: 'https://huggingface.co/onnx-community/silero-vad/resolve/main/onnx/model.onnx',
+      },
+    ],
+  },
+  noise: {
+    id: 'noise',
+    name: 'Noise reduction',
+    license: 'MIT',
+    licenseUrl: 'https://github.com/Xiaobin-Rong/ul-unas/blob/00f7c700da43d38347f30a6ccebd86fcbc798e07/LICENSE',
+    files: [
+      {
+        name: 'model.onnx',
+        url: 'https://raw.githubusercontent.com/Xiaobin-Rong/ul-unas/00f7c700da43d38347f30a6ccebd86fcbc798e07/ulunas_onnx/onnx_models/ulunas_stream_simple.onnx',
       },
     ],
   },
@@ -172,6 +186,54 @@ async function runWhisper(pcm, sampleRate, onProgress) {
   return { text: result.text || '', chunks: result.chunks || [] };
 }
 
+async function runNoiseReduction(channels, sampleRate, sender) {
+  if (!Array.isArray(channels) || channels.length === 0 ||
+      !Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new Error('Noise reduction requires audio channels and a valid sample rate.');
+  }
+  const pcmChannels = channels.map((channel) => {
+    if (!(channel instanceof Float32Array) && !Array.isArray(channel)) {
+      throw new Error('Noise reduction requires Float32 PCM channels.');
+    }
+    return Float32Array.from(channel);
+  });
+  const channelLength = pcmChannels[0].length;
+  if (channelLength === 0 || pcmChannels.some((channel) => channel.length !== channelLength)) {
+    throw new Error('Noise reduction requires non-empty channels of equal length.');
+  }
+
+  const modelPath = path.join(addonDir('noise'), 'model.onnx');
+  if (!fs.existsSync(modelPath)) throw new Error('Noise reduction model is not installed.');
+  if (!noiseSessionPromise) {
+    const ort = require('onnxruntime-node');
+    noiseSessionPromise = ort.InferenceSession.create(modelPath, { executionProviders: ['cpu'] })
+      .catch((error) => {
+        noiseSessionPromise = null;
+        throw error;
+      });
+  }
+  const session = await noiseSessionPromise;
+  const { enhancePcmWithSession } = require('./noise-reducer');
+  const enhancedChannels = [];
+  for (let channel = 0; channel < pcmChannels.length; channel++) {
+    const enhanced = await enhancePcmWithSession(
+      session,
+      pcmChannels[channel],
+      sampleRate,
+      (fraction) => {
+        if (sender) {
+          sender.send('addon-inference-progress', {
+            id: 'noise',
+            progress: (channel + fraction) / pcmChannels.length,
+          });
+        }
+      }
+    );
+    enhancedChannels.push(enhanced);
+  }
+  return enhancedChannels;
+}
+
 function setupAddonManager() {
   ipcMain.handle('addons:list', () => listAddons());
   ipcMain.handle('addons:install', async (event, id) => installAddon(id, event.sender));
@@ -184,9 +246,16 @@ function setupAddonManager() {
     }
     throw new Error('unknown inference addon: ' + id);
   });
+  ipcMain.handle('addons:enhance', async (event, channels, sampleRate) =>
+    runNoiseReduction(channels, Number(sampleRate), event.sender));
   ipcMain.handle('addons:remove', async (_event, id) => {
     if (!PACKAGES[id]) throw new Error('unknown addon: ' + id);
     const dir = addonDir(id);
+    if (id === 'noise' && noiseSessionPromise) {
+      const session = await noiseSessionPromise;
+      await session.release();
+      noiseSessionPromise = null;
+    }
     for (let attempt = 0; attempt < 8; attempt++) {
       try {
         await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });

@@ -19,6 +19,9 @@ dependencies installed with npm.
 - **Zero-crossing snap** and optional **smart silence snap** for cleaner edit boundaries.
 - **Playback** of the selection (or the whole file) with optional fade preview.
 - **Audio tools**: normalize, fade in/out, noise gate, reverse, and remove silence.
+- **AI noise reduction** on the desktop app: download the optional UL-UNAS model
+  and reduce background noise in the selection or whole file. Processing is local
+  and can be undone.
 - **Audio quality readout** for peak level and clipping.
 - **WAV export with a full conversion matrix**:
   - bit depth: 8 / 16 / 24 / 32-bit PCM or 32-bit float
@@ -35,8 +38,8 @@ dependencies installed with npm.
 - Drag & drop files straight onto the window.
 - **Video audio import** in the Electron app and hosted web build (audio track only).
 - **Optional local AI**: English transcription is available in the hosted web build
-  and desktop app after its model downloads; speech-region detection is available
-  in the desktop app after installing its model.
+  and desktop app after its model downloads; speech-region detection and noise
+  reduction are available in the desktop app after installing their models.
 
 ## Quick start
 
@@ -102,11 +105,12 @@ double-click to fit.
 - The ruler switches to sub-millisecond ticks (unique labels from 0.1 ms) once you
   zoom in to the sample level.
 - Audio editing and model inference run locally. Optional models are downloaded
-  from Hugging Face on first install/use; model downloads require an internet
-  connection. The hosted web build downloads the transcription model when needed.
-- The desktop add-on manager supports Smart voice activity and Speech
-  transcription. Noise reduction is shown in the add-on dialog as a planned
-  feature and is not currently implemented.
+  from their upstream providers when installed or first used; model downloads
+  require an internet connection.
+- AI noise reduction and speech-region detection currently require the desktop
+  app; transcription also runs in the hosted browser build.
+- The desktop add-on manager supports Smart voice activity, Speech
+  transcription, and UL-UNAS noise reduction.
 - The CLI uses FFmpeg (provided by `@ffmpeg-installer/ffmpeg` when installed via
   npm) and is separate from the browser app.
 
@@ -131,7 +135,8 @@ slimtrim/
 ├── electron/
 │   ├── main.js           # desktop window, save dialog, video audio extraction
 │   ├── preload.js        # isolated renderer APIs
-│   └── addon-manager.js  # optional local AI model downloads and inference
+│   ├── addon-manager.js  # optional local AI model downloads and inference
+│   └── noise-reducer.js  # UL-UNAS ONNX audio pipeline
 ├── cli/
 │   └── slimtrim-cli.js   # FFmpeg-powered analyze/trim/cut/export commands
 ├── test/
@@ -213,12 +218,17 @@ Each command creates an NSIS setup installer and a portable `.exe` under
 with package size and provider shown before installation. This keeps Lite and
 base Pro releases small.
 
+Windows v1.0.0 downloads:
+
+- **Lite:** [Setup installer](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Lite-1.0.0-Setup-x64.exe) · [Portable](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Lite-1.0.0-Portable-x64.exe)
+- **Pro:** [Setup installer](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Pro-1.0.0-Setup-x64.exe) · [Portable](https://github.com/CGRLabs/slimtrim/releases/download/v1.0.0/SlimTrim%20Pro-1.0.0-Portable-x64.exe)
+
 ## Project status
 
 The core editor, both desktop editions, export presets, CLI, and optional
-transcription/speech-detection integrations are implemented. Noise reduction
-remains planned. The browser build and focused tests pass; smoke-test the
-Windows installers on target machines before calling a release production-ready.
+transcription, speech-detection, and noise-reduction integrations are implemented.
+The browser build and focused tests pass; smoke-test the Windows installers on
+target machines before calling a release production-ready.
 
 ## Optional model downloads
 
@@ -232,6 +242,9 @@ inside the Electron application data folder and can be removed individually.
   - https://huggingface.co/Xenova/whisper-tiny.en
   - Runtime bundle: https://huggingface.co/Xenova/whisper-tiny.en/tree/main/onnx
   - Base model: https://huggingface.co/openai/whisper-tiny.en
+- **Noise reduction:** UL-UNAS streaming speech enhancement, MIT, ~0.8 MB
+  - https://github.com/Xiaobin-Rong/ul-unas
+  - The app downloads the pinned ONNX model from the official upstream repository.
 
 The app downloads model files directly from Hugging Face. Editing and inference
 are local; using optional downloads requires an internet connection.
