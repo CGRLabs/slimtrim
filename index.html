@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SlimTrim – lightweight audio trimmer</title>
+  <link rel="icon" type="image/png" href="build/icon-256.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+
+    <!-- ============================================================ menubar -->
+    <nav id="menubar" aria-label="Main menu">
+      <div class="brand">
+        <img class="brand-mark" src="build/icon-256.png" width="20" height="20" alt="" aria-hidden="true">
+        <span class="brand-name">SlimTrim</span>
+      </div>
+
+      <div class="menus">
+        <div class="menu" data-menu="file">
+          <button class="menu-btn" type="button" aria-haspopup="true" aria-expanded="false">File</button>
+          <div class="dropdown" role="menu">
+            <button class="menu-item" type="button" data-action="open" role="menuitem">
+              <span class="mi-label">Open Audio…</span><span class="mi-key">Ctrl+O</span>
+            </button>
+            <div class="menu-sep" role="separator"></div>
+            <button class="menu-item" type="button" data-action="export-wav" role="menuitem">
+              <span class="mi-label">Export WAV…</span><span class="mi-key">Ctrl+E</span>
+            </button>
+            <button class="menu-item" type="button" data-action="export-mp3" role="menuitem">
+              <span class="mi-label">Export MP3…</span><span class="mi-key">Ctrl+Shift+E</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu" data-menu="edit">
+          <button class="menu-btn" type="button" aria-haspopup="true" aria-expanded="false">Edit</button>
+          <div class="dropdown" role="menu">
+            <button class="menu-item" type="button" data-action="undo" role="menuitem">
+              <span class="mi-label">Undo</span><span class="mi-key">Ctrl+Z</span>
+            </button>
+            <button class="menu-item" type="button" data-action="redo" role="menuitem">
+              <span class="mi-label">Redo</span><span class="mi-key">Ctrl+Y</span>
+            </button>
+            <div class="menu-sep" role="separator"></div>
+            <button class="menu-item" type="button" data-action="select-all" role="menuitem">
+              <span class="mi-label">Select All</span><span class="mi-key">Ctrl+A</span>
+            </button>
+            <button class="menu-item" type="button" data-action="trim" role="menuitem">
+              <span class="mi-label">Trim to Selection</span><span class="mi-key">T</span>
+            </button>
+            <button class="menu-item" type="button" data-action="cut" role="menuitem">
+              <span class="mi-label">Cut Selection</span><span class="mi-key">C</span>
+            </button>
+            <div class="menu-sep" role="separator"></div>
+            <button class="menu-item" type="button" data-action="clear-sel" role="menuitem">
+              <span class="mi-label">Clear Selection</span><span class="mi-key">Esc</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu" data-menu="view">
+          <button class="menu-btn" type="button" aria-haspopup="true" aria-expanded="false">View</button>
+          <div class="dropdown" role="menu">
+            <button class="menu-item" type="button" data-action="zoom-in" role="menuitem">
+              <span class="mi-label">Zoom In</span><span class="mi-key">+</span>
+            </button>
+            <button class="menu-item" type="button" data-action="zoom-out" role="menuitem">
+              <span class="mi-label">Zoom Out</span><span class="mi-key">−</span>
+            </button>
+            <button class="menu-item" type="button" data-action="fit" role="menuitem">
+              <span class="mi-label">Fit Whole File</span><span class="mi-key">0</span>
+            </button>
+            <div class="menu-sep" role="separator"></div>
+            <button class="menu-item menu-check" type="button" data-action="toggle-snap" role="menuitemcheckbox" aria-checked="true">
+              <span class="mi-check" aria-hidden="true"></span>
+              <span class="mi-label">Snap to Zero Crossing</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu" data-menu="help">
+          <button class="menu-btn" type="button" aria-haspopup="true" aria-expanded="false">Help</button>
+          <div class="dropdown" role="menu">
+            <button class="menu-item" type="button" data-action="addons" role="menuitem">
+              <span class="mi-label">Tools &amp; Add-ons</span>
+            </button>
+            <button class="menu-item" type="button" data-action="shortcuts" role="menuitem">
+              <span class="mi-label">Keyboard Shortcuts</span>
+            </button>
+            <button class="menu-item" type="button" data-action="about" role="menuitem">
+              <span class="mi-label">About SlimTrim</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </nav>
+
+    <!-- ============================================================ toolbar -->
+    <div id="toolbar" role="toolbar" aria-label="Actions">
+      <button id="btn-open" class="btn" title="Open an audio or video file (audio track only) – drag &amp; drop works too">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+        <span>Open</span>
+      </button>
+      <input type="file" id="file-input" accept="audio/*,video/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,.webm,.mp4,.mov,.m4v,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.3gp,.ts,.mts,.m2ts" hidden>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <div class="toolbar-context" aria-live="polite">
+        <span id="toolbar-file-name" class="toolbar-file-name">No file open</span>
+        <span id="toolbar-file-meta" class="toolbar-file-meta">Ready</span>
+      </div>
+      <span class="toolbar-spacer" aria-hidden="true"></span>
+      <button id="btn-undo" class="btn btn-icon" title="Undo (Ctrl+Z)" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+      </button>
+      <button id="btn-redo" class="btn btn-icon" title="Redo (Ctrl+Shift+Z)" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/></svg>
+      </button>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <button id="btn-trim" class="btn" title="Keep only the selection (T)" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+        <span>Trim</span>
+      </button>
+      <button id="btn-cut" class="btn" title="Delete the selection (C)" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="m14.8 14.8 5.2 5.2"/></svg>
+        <span>Cut</span>
+      </button>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <div class="btn-group">
+        <button id="btn-play" class="btn btn-transport" title="Play (Space)" disabled>
+          <svg class="icon icon-fill icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.7c0-.9 1-1.5 1.8-1L18.6 11c.7.5.7 1.5 0 2l-9.8 7.3c-.8.5-1.8 0-1.8-1V4.7Z"/></svg>
+          <svg class="icon icon-fill icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+          <span id="btn-play-label">Play</span>
+        </button>
+        <button id="btn-stop" class="btn btn-icon" title="Stop" disabled>
+          <svg class="icon icon-fill" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+        </button>
+      </div>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <div class="btn-group">
+        <button id="btn-zoom-out" class="btn btn-icon" title="Zoom out (−)" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/></svg>
+        </button>
+        <button id="btn-zoom-in" class="btn btn-icon" title="Zoom in (+)" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+        </button>
+        <button id="btn-zoom-fit" class="btn" title="Fit whole file (0)" disabled><span>Fit</span></button>
+      </div>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <label class="check" title="Snap selection edges to the nearest zero crossing">
+        <input type="checkbox" id="snap-zero" checked>
+        <span class="check-box" aria-hidden="true"></span>
+        <span>Snap</span>
+      </label>
+      <label id="smart-cut-control" class="check" title="Use local loudness detection to snap selections to silence boundaries">
+        <input type="checkbox" id="smart-cut">
+        <span class="check-box" aria-hidden="true"></span>
+        <span>Smart</span>
+      </label>
+      <button id="btn-addons" class="btn btn-icon" type="button" title="Browse tools and model add-ons" aria-label="Browse add-ons">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v6"/><path d="m4.93 4.93 4.24 4.24"/><path d="M2 12h6"/><path d="m4.93 19.07 4.24-4.24"/><path d="M12 22v-6"/><path d="m19.07 19.07-4.24-4.24"/><path d="M22 12h-6"/><path d="m19.07 4.93-4.24 4.24"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+
+    <!-- =========================================================== workspace -->
+    <div id="workspace">
+      <main id="wave-wrap" aria-label="Waveform">
+        <canvas id="wave-canvas"></canvas>
+        <div id="empty-state">
+          <svg class="empty-icon" width="76" height="76" viewBox="0 0 76 76" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="73" height="73" rx="16" stroke="currentColor" stroke-opacity="0.3" stroke-width="1.5" stroke-dasharray="5 6"/>
+            <g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
+              <path d="M20 32v12" opacity="0.4"/>
+              <path d="M29 25v26" opacity="0.65"/>
+              <path d="M38 19v38" opacity="0.95"/>
+              <path d="M47 25v26" opacity="0.65"/>
+              <path d="M56 32v12" opacity="0.4"/>
+            </g>
+          </svg>
+          <p class="empty-title">Drop an audio file here</p>
+          <p class="empty-sub">Choose a local file to start editing</p>
+          <button id="empty-open" class="btn btn-primary empty-open" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+            <span>Choose audio</span>
+          </button>
+        </div>
+        <div id="drop-overlay" class="hidden">
+          <div class="drop-card">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+            <span class="drop-title">Drop to load</span>
+            <span class="drop-sub">Release anywhere to open the file</span>
+          </div>
+        </div>
+      </main>
+
+      <aside id="inspector" aria-label="Inspector">
+        <section class="panel">
+          <header class="panel-title">File</header>
+          <div class="panel-body">
+            <div class="kv">
+              <span class="k">Name</span>
+              <span class="v" id="file-name" title="">no file loaded</span>
+            </div>
+            <div class="kv">
+              <span class="k">Details</span>
+              <span class="v mono" id="file-meta">–</span>
+            </div>
+            <div class="kv">
+              <span class="k">Quality</span>
+              <span class="v mono" id="file-quality">–</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-title">Selection</header>
+          <div class="panel-body">
+            <div class="row">
+              <label for="sel-start">Start</label>
+              <input id="sel-start" class="mono" type="number" min="0" step="1" disabled>
+            </div>
+            <div class="row">
+              <label for="sel-end">End</label>
+              <input id="sel-end" class="mono" type="number" min="0" step="1" disabled>
+            </div>
+            <div class="row">
+              <label for="unit-select">Unit</label>
+              <select id="unit-select">
+                <option value="ms" selected>ms</option>
+                <option value="samples">samples</option>
+              </select>
+            </div>
+            <div class="row">
+              <span class="field-label">Length</span>
+              <span id="sel-length" class="mono value">–</span>
+            </div>
+            <div class="row-btns">
+              <button id="btn-select-all" class="btn btn-sm" type="button" data-action="select-all" title="Select the whole file (Ctrl+A)" disabled>Select all</button>
+              <button id="btn-clear-sel" class="btn btn-sm" type="button" data-action="clear-sel" title="Clear selection (Esc)" disabled>Clear</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="tools-panel">
+          <header class="panel-title">Tools</header>
+          <div class="panel-body">
+            <div class="tool-grid">
+              <button id="btn-normalize" class="btn btn-sm" type="button" disabled>Normalize</button>
+              <button id="btn-fade-in" class="btn btn-sm" type="button" disabled>Fade in</button>
+              <button id="btn-fade-out" class="btn btn-sm" type="button" disabled>Fade out</button>
+              <button id="btn-gate" class="btn btn-sm" type="button" disabled>Gate</button>
+              <button id="btn-reverse" class="btn btn-sm" type="button" disabled>Reverse</button>
+              <button id="btn-remove-silence" class="btn btn-sm" type="button" disabled>Remove silence</button>
+              <button id="btn-vad" class="btn btn-sm" type="button" disabled>Analyze speech</button>
+              <button id="btn-transcribe" class="btn btn-sm" type="button" disabled>Transcribe</button>
+            </div>
+            <div id="transcript-panel" class="transcript-panel hidden">
+              <label for="transcript-output">Transcript (English)</label>
+              <textarea id="transcript-output" rows="5" readonly spellcheck="false"></textarea>
+            </div>
+            <div class="row tool-option">
+              <label for="gate-threshold">Gate</label>
+              <span class="input-unit">
+                <input id="gate-threshold" class="mono" type="number" min="-90" max="0" step="1" value="-45">
+                <span class="unit-suffix">dB</span>
+              </span>
+            </div>
+            <div class="row tool-option">
+              <label for="silence-duration">Silence</label>
+              <span class="input-unit">
+                <input id="silence-duration" class="mono" type="number" min="20" max="5000" step="10" value="180">
+                <span class="unit-suffix">ms</span>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-title">Export</header>
+          <div class="panel-body">
+            <div class="row">
+              <label for="export-preset">Preset</label>
+              <select id="export-preset">
+                <option value="custom" selected>Custom</option>
+                <option value="podcast">Podcast / voice</option>
+                <option value="music">Music</option>
+                <option value="video">Video / social</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="export-format">Format</label>
+              <select id="export-format" title="Export format: WAV (lossless) or MP3 (lossy, constant bitrate)">
+                <option value="wav" selected>WAV</option>
+                <option value="mp3">MP3</option>
+              </select>
+            </div>
+            <div class="row" id="field-bitdepth">
+              <label for="export-bitdepth">Bit depth</label>
+              <select id="export-bitdepth">
+                <option value="16" selected>16-bit PCM</option>
+                <option value="24">24-bit PCM</option>
+                <option value="32">32-bit PCM</option>
+                <option value="8">8-bit PCM</option>
+                <option value="float32">32-bit float</option>
+              </select>
+            </div>
+            <div class="row hidden" id="field-bitrate">
+              <label for="export-bitrate">Bitrate</label>
+              <select id="export-bitrate" title="Constant bitrate for MP3">
+                <option value="32">32 kbps</option>
+                <option value="48">48 kbps</option>
+                <option value="56">56 kbps</option>
+                <option value="64">64 kbps</option>
+                <option value="96">96 kbps</option>
+                <option value="128">128 kbps</option>
+                <option value="160">160 kbps</option>
+                <option value="192" selected>192 kbps</option>
+                <option value="256">256 kbps</option>
+                <option value="320">320 kbps</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="export-samplerate">Sample rate</label>
+              <select id="export-samplerate">
+                <option value="keep" selected>keep</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="export-channels">Channels</label>
+              <select id="export-channels">
+                <option value="keep" selected>keep</option>
+                <option value="mono">mono</option>
+                <option value="stereo">stereo</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="fade-in">Fade in</label>
+              <span class="input-unit">
+                <input id="fade-in" class="mono" type="number" min="0" step="1" value="0">
+                <span class="unit-suffix">ms</span>
+              </span>
+            </div>
+            <div class="row">
+              <label for="fade-out">Fade out</label>
+              <span class="input-unit">
+                <input id="fade-out" class="mono" type="number" min="0" step="1" value="0">
+                <span class="unit-suffix">ms</span>
+              </span>
+            </div>
+            <button id="btn-export" class="btn btn-primary btn-block" title="Export the selection (or whole file)" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+              <span id="btn-export-label">Export WAV</span>
+            </button>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- ============================================================ statusbar -->
+    <footer id="statusbar">
+      <span id="status" role="status">ready</span>
+      <span class="status-right">
+        <span class="stat">
+          <span class="stat-k">Cursor</span>
+          <span id="time-cursor" class="mono stat-v">0:00.000</span>
+        </span>
+        <span class="stat">
+          <span class="stat-k">Zoom</span>
+          <span id="zoom-label" class="mono stat-v">–</span>
+        </span>
+      </span>
+    </footer>
+
+  </div>
+
+  <div id="feedback-toast" class="feedback-toast" role="status" aria-live="polite" aria-atomic="true">
+    <span id="feedback-toast-dot" class="feedback-toast-dot" aria-hidden="true"></span>
+    <span id="feedback-toast-message"></span>
+  </div>
+
+  <!-- =============================================================== dialogs -->
+  <div id="dialog-shortcuts" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="dlg-shortcuts-title">
+    <div class="dialog-backdrop" data-close></div>
+    <div class="dialog-card">
+      <header class="dialog-head">
+        <h2 id="dlg-shortcuts-title">Keyboard shortcuts</h2>
+        <button class="btn btn-icon dialog-close" type="button" data-close title="Close" aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body">
+        <table class="shortcut-table">
+          <tbody>
+            <tr><td>Play / stop</td><td><kbd>Space</kbd></td></tr>
+            <tr><td>Open audio</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td></tr>
+            <tr><td>Undo</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td></tr>
+            <tr><td>Redo</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd></td></tr>
+            <tr><td>Select all</td><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td></tr>
+            <tr><td>Trim to selection</td><td><kbd>T</kbd></td></tr>
+            <tr><td>Cut selection</td><td><kbd>C</kbd></td></tr>
+            <tr><td>Clear selection</td><td><kbd>Esc</kbd></td></tr>
+            <tr><td>Export WAV</td><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td></tr>
+            <tr><td>Export MP3</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td></tr>
+            <tr><td>Zoom in / out</td><td><kbd>+</kbd> / <kbd>−</kbd></td></tr>
+            <tr><td>Fit whole file</td><td><kbd>0</kbd></td></tr>
+            <tr><td>Nudge selection start</td><td><kbd>←</kbd> / <kbd>→</kbd></td></tr>
+            <tr><td>Nudge selection end</td><td><kbd>Shift</kbd>+<kbd>←</kbd> / <kbd>→</kbd></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="dialog-addons" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="dlg-addons-title">
+    <div class="dialog-backdrop" data-close></div>
+    <div class="dialog-card addons-card">
+      <header class="dialog-head">
+        <div>
+          <h2 id="dlg-addons-title">Tools &amp; add-ons</h2>
+          <p class="dialog-kicker">Lightweight features run locally. Model downloads stay optional.</p>
+        </div>
+        <button class="btn btn-icon dialog-close" type="button" data-close title="Close" aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body addon-grid">
+        <article class="addon-card" data-feature="silence">
+          <div class="addon-copy"><span class="addon-tag">Built-in DSP</span><h3>Silence tools</h3><p>Boundary snapping and remove-silence detection.</p></div>
+          <div class="addon-meta"><span>1.2 KB</span><button class="btn btn-sm addon-action" type="button" data-addon="silence">Install</button></div>
+        </article>
+        <article class="addon-card" data-feature="levels">
+          <div class="addon-copy"><span class="addon-tag">Built-in DSP</span><h3>Level tools</h3><p>Normalize, gain, gate, fades, and clipping checks.</p></div>
+          <div class="addon-meta"><span>2.4 KB</span><button class="btn btn-sm addon-action" type="button" data-addon="levels">Install</button></div>
+        </article>
+        <article class="addon-card" data-feature="vad">
+          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Smart voice activity</h3><p>Distinguishes speech from music and ambient noise.</p></div>
+          <div class="addon-meta"><span>~2.1 MB</span><button class="btn btn-sm addon-action" type="button" data-addon="vad">Coming soon</button></div>
+        </article>
+        <article class="addon-card" data-feature="noise">
+          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Noise reduction</h3><p>Reduces steady background noise while preserving speech.</p></div>
+          <div class="addon-meta"><span>~4.1 MB</span><button class="btn btn-sm addon-action" type="button" data-addon="noise">Coming soon</button></div>
+        </article>
+        <article class="addon-card" data-feature="transcription">
+          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Speech transcription</h3><p>English speech recognition runs in your browser. Audio stays on your device; the model downloads on first use.</p></div>
+          <div class="addon-meta"><span>~41 MB</span><button class="btn btn-sm addon-action" type="button" data-addon="transcription">Coming soon</button></div>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <div id="dialog-about" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="dlg-about-title">
+    <div class="dialog-backdrop" data-close></div>
+    <div class="dialog-card dialog-card-sm">
+      <header class="dialog-head">
+        <h2 id="dlg-about-title">About SlimTrim</h2>
+        <button class="btn btn-icon dialog-close" type="button" data-close title="Close" aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body about-body">
+        <img class="about-mark" src="build/icon-256.png" width="44" height="44" alt="SlimTrim" aria-hidden="true">
+        <p class="about-name">SlimTrim <span class="about-version">1.0.0</span></p>
+        <p class="about-desc">A super-lightweight, sample-precise audio trimmer. Zero dependencies, zero build step — everything runs locally in your browser.</p>
+        <p class="about-note">Audio editing runs locally. Browser transcription downloads its model on first use; audio is not uploaded.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/wav-encoder.js"></script>
+  <script src="js/vendor/lamejs.iife.js"></script>
+  <script src="js/mp3-encoder.js"></script>
+  <script src="js/audio-engine.js"></script>
+  <script src="js/waveform.js"></script>
+  <script src="js/media-types.js"></script>
+  <script>
+    if (!window.slimtrimAddons && window.location.protocol !== 'file:') {
+      const runtimeScript = document.createElement('script');
+      runtimeScript.type = 'module';
+      runtimeScript.src = new URL('js/web-runtime.js', document.baseURI).href;
+      document.head.appendChild(runtimeScript);
+    }
+  </script>
+  <script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+'use strict';
+
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('slimtrimAddons', {
+  list: () => ipcRenderer.invoke('addons:list'),
+  install: (id) => ipcRenderer.invoke('addons:install', id),
+  remove: (id) => ipcRenderer.invoke('addons:remove', id),
+  analyze: (id, pcm, sampleRate, onProgress) => {
+    const listener = (_event, progress) => {
+      if (onProgress) onProgress(progress);
+    };
+    ipcRenderer.on('addon-inference-progress', listener);
+    return ipcRenderer.invoke('addons:analyze', id, Array.from(pcm), sampleRate).finally(() => {
+      ipcRenderer.removeListener('addon-inference-progress', listener);
+    });
+  },
+  extractAudioFromVideo: (file) => ipcRenderer.invoke('media:extract-video-audio', webUtils.getPathForFile(file)),
+  onProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on('addon-progress', listener);
+    return () => ipcRenderer.removeListener('addon-progress', listener);
+  },
+});
