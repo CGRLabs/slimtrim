@@ -11,7 +11,7 @@ const os = require('os');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
-const { app, BrowserWindow, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, shell, session, ipcMain } = require('electron');
 const { setupAddonManager } = require('./addon-manager');
 const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path;
 
@@ -48,6 +48,19 @@ function createWindow() {
 
   // No application menu (the in-page UI is the app).
   mainWindow.setMenu(null);
+
+  // The app is a single local document: never navigate away from it, and never
+  // open child windows. External links (none today) open in the default browser.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('file://')) {
+      event.preventDefault();
+      if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    }
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'index.html'), {
     query: { variant },
@@ -109,6 +122,9 @@ function setupVideoMedia() {
 }
 
 app.whenReady().then(() => {
+  // The renderer only needs local audio decoding; deny camera, mic, geolocation,
+  // notifications, and other permission prompts from web content.
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   setupAddonManager();
   setupVideoMedia();
   const win = createWindow();

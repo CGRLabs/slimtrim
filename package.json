@@ -11,8 +11,11 @@
   },
   "scripts": {
     "slimtrim": "node cli/slimtrim-cli.js",
+    "build:web": "vite build",
+    "preview:web": "vite preview",
     "test": "vitest run",
     "test:cli": "vitest run test/cli.test.js",
+    "test:web": "vitest run test/web-build.test.js",
     "start": "cross-env SLIMTRIM_VARIANT=pro electron .",
     "start-lite": "cross-env SLIMTRIM_VARIANT=lite electron .",
     "start-pro": "cross-env SLIMTRIM_VARIANT=pro electron .",

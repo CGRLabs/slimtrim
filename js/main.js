@@ -20,8 +20,6 @@
     fileName: $('file-name'),
     fileMeta: $('file-meta'),
     fileQuality: $('file-quality'),
-    toolbarFileName: $('toolbar-file-name'),
-    toolbarFileMeta: $('toolbar-file-meta'),
     emptyOpen: $('empty-open'),
     feedbackToast: $('feedback-toast'),
     feedbackToastDot: $('feedback-toast-dot'),
@@ -78,8 +76,10 @@
     exportBitrate: $('export-bitrate'),
     exportSamplerate: $('export-samplerate'),
     exportChannels: $('export-channels'),
-    fadeIn: $('fade-in'),
-    fadeOut: $('fade-out'),
+    fadeEditorIn: $('fade-editor-in'),
+    fadeEditorOut: $('fade-editor-out'),
+    fadeInInput: $('fade-in-input'),
+    fadeOutInput: $('fade-out-input'),
     btnExport: $('btn-export'),
     btnExportLabel: $('btn-export-label'),
 
@@ -94,6 +94,14 @@
     playing: false,
     exporting: false,
     noiseReducing: false,
+    analyzingSpeech: false,
+    transcribing: false,
+    installingAddon: null,
+    installProgress: 0,
+    fadeInMs: 0,      // linear fade-in duration (export + preview)
+    fadeOutMs: 0,     // linear fade-out duration (export + preview)
+    activeFade: null, // 'in' | 'out' | null — which fade editor is open
+    metaPrefix: '',   // e.g. 'Audio from video · ' for video imports
   };
 
   // Playback handles (created lazily on first play).
@@ -149,6 +157,13 @@
       if (samplePos === null) return;
       els.timeCursor.textContent = formatTime(samplePos / sampleRate());
     },
+    onFadeChange: (fades) => {
+      const sr = sampleRate();
+      state.fadeInMs = fades.inSamples / sr * 1000;
+      state.fadeOutMs = fades.outSamples / sr * 1000;
+      state.activeFade = fades.active;
+      syncFadeUI();
+    },
   });
 
   // -------------------------------------------------------------- edition variant
@@ -165,13 +180,16 @@
   /** Format seconds as m:ss.mmm (h:mm:ss.mmm past an hour). */
   function formatTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = Math.floor(seconds % 60);
-    const ms = Math.round((seconds - Math.floor(seconds)) * 1000);
+    // Round once in whole milliseconds so 1.9996 s becomes 0:02.000, not 0:01.999.
+    const totalMs = Math.round(seconds * 1000);
+    const ms = totalMs % 1000;
+    const totalSeconds = Math.floor(totalMs / 1000);
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
     const mm = String(m).padStart(h > 0 ? 2 : 1, '0');
     const ss = String(s).padStart(2, '0');
-    const mmm = String(Math.min(ms, 999)).padStart(3, '0');
+    const mmm = String(ms).padStart(3, '0');
     return (h > 0 ? h + ':' : '') + mm + ':' + ss + '.' + mmm;
   }
 
@@ -278,6 +296,67 @@
     syncSelectionUI();
   }
 
+  // ------------------------------------------------------------------- fades
+  /** Longest fade allowed for one side: the whole file minus the other fade. */
+  function maxFadeMs(which) {
+    if (!engine.buffer) return 0;
+    const totalMs = engine.buffer.duration * 1000;
+    const other = which === 'in' ? state.fadeOutMs : state.fadeInMs;
+    return Math.max(0, totalMs - other);
+  }
+
+  /** Set the fade-in or fade-out duration (ms), clamped to the clip. */
+  function setFade(which, ms, options = {}) {
+    const value = clamp(Number.isFinite(ms) ? ms : 0, 0, maxFadeMs(which));
+    if (which === 'in') state.fadeInMs = value;
+    else state.fadeOutMs = value;
+    if (options.active !== undefined) state.activeFade = options.active;
+    syncFadeUI();
+  }
+
+  /** Push fade state to the waveform overlay, popovers, and inputs. */
+  function syncFadeUI() {
+    const sr = sampleRate();
+    const len = engine.buffer ? engine.buffer.length : 0;
+    const durationMs = engine.buffer ? Math.round(engine.buffer.duration * 1000) : 0;
+    waveform.setFades(
+      Math.min(len, Math.round(state.fadeInMs / 1000 * sr)),
+      Math.min(len, Math.round(state.fadeOutMs / 1000 * sr))
+    );
+    waveform.setActiveFade(state.activeFade);
+    if (document.activeElement !== els.fadeInInput) {
+      els.fadeInInput.value = String(Math.round(state.fadeInMs));
+    }
+    if (document.activeElement !== els.fadeOutInput) {
+      els.fadeOutInput.value = String(Math.round(state.fadeOutMs));
+    }
+    els.fadeInInput.max = String(durationMs);
+    els.fadeOutInput.max = String(durationMs);
+    els.fadeEditorIn.classList.toggle('hidden', !engine.buffer || state.activeFade !== 'in');
+    els.fadeEditorOut.classList.toggle('hidden', !engine.buffer || state.activeFade !== 'out');
+    positionFadeEditor('in');
+    positionFadeEditor('out');
+  }
+
+  /** Anchor a fade editor popover beside its handle so it never covers it. */
+  function positionFadeEditor(which) {
+    const el = which === 'in' ? els.fadeEditorIn : els.fadeEditorOut;
+    if (el.classList.contains('hidden')) return;
+    const wrapRect = els.waveWrap.getBoundingClientRect();
+    const rel = waveform.getFadeHandleClientX(which) - wrapRect.left;
+    const width = el.offsetWidth || 240;
+    const margin = 10;
+    let left = which === 'in' ? rel + 18 : rel - width - 18;
+    // Flip to the other side of the handle if it would cover the handle.
+    if (which === 'in' && left + width > wrapRect.width - margin && rel - width - 18 >= margin) {
+      left = rel - width - 18;
+    } else if (which === 'out' && left < margin && rel + 18 + width <= wrapRect.width - margin) {
+      left = rel + 18;
+    }
+    left = Math.max(margin, Math.min(Math.max(margin, wrapRect.width - width - margin), left));
+    el.style.left = Math.round(left) + 'px';
+  }
+
   const addonRegistry = {
     silence: {
       name: 'Silence tools', type: 'bundled', size: '1.2 KB', license: 'CGRLabs DSP',
@@ -289,69 +368,143 @@
     },
     vad: {
       name: 'Smart voice activity', type: 'model', size: '~2.1 MB', license: 'MIT',
-      accelerator: 'CPU / WebGPU', status: 'planned', description: 'Speech, music, and ambient-noise boundaries.',
+      accelerator: 'CPU (Silero VAD v5)', status: 'planned', description: 'Detects speech regions with the Silero VAD model, on-device.',
     },
     noise: {
       name: 'Noise reduction', type: 'model', size: '~0.8 MB', license: 'MIT',
-      accelerator: 'CPU', status: 'planned', description: 'UL-UNAS local speech enhancement.',
+      accelerator: 'CPU (UL-UNAS)', status: 'planned', description: 'UL-UNAS speech enhancement removes steady background noise locally.',
     },
     transcription: {
-      name: 'Speech transcription', type: 'model', size: '~41 MB download', license: 'Apache-2.0',
-      accelerator: 'CPU / WebAssembly', status: 'planned', description: 'English speech transcription, processed locally.',
+      name: 'Speech transcription (fast)', type: 'model', size: '~41 MB', license: 'Apache-2.0',
+      accelerator: 'CPU (Whisper Tiny)', status: 'planned', description: 'English speech transcription with Whisper Tiny — quick, good for clean speech.',
+    },
+    'transcription-base': {
+      name: 'Speech transcription (higher accuracy)', type: 'model', size: '~80 MB', license: 'Apache-2.0',
+      accelerator: 'CPU (Whisper Base)', status: 'planned', description: 'Whisper Base English — better accuracy for accents, noise, and longer recordings.',
     },
   };
 
+  /** The transcription model that should be used for the next run. */
+  function preferredTranscriptionId() {
+    if (addonRegistry['transcription-base'].status === 'installed') return 'transcription-base';
+    if (addonRegistry.transcription.status === 'installed') return 'transcription';
+    return null;
+  }
+
+  /**
+   * Resolve each add-on's state for the current runtime (desktop bridge,
+   * hosted browser runtime, or plain local file) and update its card/button.
+   */
   async function syncAddonCards() {
-    let installedAddons = [];
-    if (window.slimtrimAddons && window.slimtrimAddons.list) {
+    let desktopAddons = [];
+    const hasDesktop = Boolean(window.slimtrimAddons && window.slimtrimAddons.list);
+    if (hasDesktop) {
       try {
-        installedAddons = await window.slimtrimAddons.list();
+        desktopAddons = await window.slimtrimAddons.list();
       } catch (_) {
-        installedAddons = [];
+        desktopAddons = [];
       }
     }
+    const hasWebRuntime = Boolean(window.slimtrimWebRuntime);
 
     document.querySelectorAll('[data-addon]').forEach((button) => {
       const feature = button.getAttribute('data-addon');
       const addon = addonRegistry[feature];
       if (!addon) return;
-      const hasBrowserRuntime = Boolean(window.slimtrimWebRuntime);
-      if (!window.slimtrimAddons && addon.type === 'model') {
-        addon.status = hasBrowserRuntime && feature === 'transcription' ? 'available' : 'planned';
-      }
-      const installed = installedAddons.find((item) => item.id === feature);
-      if (installed) addon.status = installed.status;
+      const remote = desktopAddons.find((item) => item.id === feature);
+
       if (addon.type === 'bundled') {
-        button.textContent = 'Installed';
-      } else if (hasBrowserRuntime && feature === 'transcription') {
-        button.textContent = 'Browser ready';
+        addon.status = 'installed';
+      } else if (hasDesktop) {
+        addon.status = remote && remote.status === 'installed' ? 'installed' : 'available';
+      } else if (hasWebRuntime && feature === 'transcription') {
+        addon.status = 'browser';
       } else {
-        button.textContent = addon.status === 'installed' ? 'Remove' : addon.status === 'available' && window.slimtrimAddons ? 'Install' : addon.status === 'available' ? 'Desktop only' : 'Coming soon';
+        addon.status = 'planned';
       }
-      button.classList.toggle('is-installed', addon.status === 'installed');
-      button.disabled = addon.type === 'bundled' ||
-        (hasBrowserRuntime && feature === 'transcription') ||
-        (feature === 'noise' && state.noiseReducing) ||
-        (addon.status !== 'available' && addon.status !== 'installed');
+
+      const installing = state.installingAddon === feature;
+      let label = 'Coming soon';
+      if (installing) {
+        label = 'Installing… ' + Math.round(state.installProgress * 100) + '%';
+      } else if (addon.status === 'installed') {
+        label = hasDesktop ? 'Remove' : 'Installed';
+      } else if (addon.status === 'available') {
+        label = 'Install';
+      } else if (addon.status === 'browser') {
+        label = 'Browser ready';
+      }
+
+      button.textContent = label;
+      button.classList.toggle('is-installed', addon.status === 'installed' && !installing);
+      button.disabled = installing ||
+        addon.type === 'bundled' ||
+        addon.status === 'browser' ||
+        addon.status === 'planned' ||
+        (feature === 'noise' && state.noiseReducing);
       button.title = addon.name + ' · ' + addon.size + ' · ' + addon.license + ' · ' + addon.accelerator;
 
       const card = button.closest('.addon-card');
       if (card) {
-        card.dataset.status = addon.status;
-        card.setAttribute('aria-label', addon.name + ', ' + addon.size + ', ' + addon.status);
+        card.dataset.status = installing ? 'installing' : addon.status;
+        card.setAttribute('aria-label', addon.name + ', ' + addon.size + ', ' + (installing ? 'installing' : addon.status));
+        const meta = card.querySelector('.addon-meta-size');
+        if (meta && !meta.dataset.base) meta.dataset.base = meta.textContent;
+        if (meta) {
+          meta.textContent = installing
+            ? Math.round(state.installProgress * 100) + '% downloaded'
+            : meta.dataset.base;
+        }
       }
     });
-    syncNoiseReductionButton();
+    syncAiTools();
   }
 
-  function syncNoiseReductionButton() {
-    if (!els.btnNoiseReduction) return;
-    const installed = addonRegistry.noise.status === 'installed';
-    els.btnNoiseReduction.disabled = !engine.buffer || !window.slimtrimAddons || !installed || state.noiseReducing;
-    els.btnNoiseReduction.textContent = state.noiseReducing ? 'Reducing…' : 'Reduce noise';
-    els.btnNoiseReduction.title = installed
-      ? 'Reduce noise in the selection or whole file (on-device)'
-      : 'Install Noise reduction from Tools & add-ons first';
+  /** Enable/disable the AI tool buttons and explain unavailable states in tooltips. */
+  function syncAiTools() {
+    const hasDesktop = Boolean(window.slimtrimAddons);
+    const hasWeb = Boolean(window.slimtrimWebRuntime);
+    const hasBuffer = Boolean(engine.buffer);
+
+    const noiseInstalled = addonRegistry.noise.status === 'installed';
+    const vadInstalled = addonRegistry.vad.status === 'installed';
+    const whisperInstalled = Boolean(preferredTranscriptionId());
+
+    if (els.btnNoiseReduction) {
+      els.btnNoiseReduction.disabled = !hasBuffer || !hasDesktop || !noiseInstalled || state.noiseReducing;
+      els.btnNoiseReduction.classList.toggle('is-busy', state.noiseReducing);
+      els.btnNoiseReduction.textContent = state.noiseReducing ? 'Reducing…' : 'Reduce noise';
+      els.btnNoiseReduction.title = !hasDesktop
+        ? 'Noise reduction runs in the SlimTrim desktop app'
+        : !noiseInstalled
+          ? 'Install “Noise reduction” from Tools & add-ons first'
+          : 'Reduce noise in the selection or whole file (on-device)';
+    }
+    if (els.btnVad) {
+      els.btnVad.disabled = !hasBuffer || !hasDesktop || !vadInstalled || state.analyzingSpeech;
+      els.btnVad.classList.toggle('is-busy', state.analyzingSpeech);
+      els.btnVad.textContent = state.analyzingSpeech ? 'Analyzing…' : 'Analyze speech';
+      els.btnVad.title = !hasDesktop
+        ? 'Speech detection runs in the SlimTrim desktop app'
+        : !vadInstalled
+          ? 'Install “Smart voice activity” from Tools & add-ons first'
+          : 'Detect speech regions with Silero VAD and select the first one';
+    }
+    if (els.btnTranscribe) {
+      const ready = hasDesktop ? whisperInstalled : hasWeb;
+      els.btnTranscribe.disabled = !hasBuffer || !ready || state.transcribing;
+      els.btnTranscribe.classList.toggle('is-busy', state.transcribing);
+      els.btnTranscribe.textContent = state.transcribing ? 'Transcribing…' : 'Transcribe';
+      els.btnTranscribe.title = state.transcribing
+        ? 'Transcribing audio locally…'
+        : !hasDesktop && !hasWeb
+          ? 'Transcription is available in the hosted web build and the desktop app'
+          : hasDesktop && !whisperInstalled
+            ? 'Install a transcription model from Tools & add-ons first'
+            : hasDesktop && addonRegistry['transcription-base'].status === 'installed'
+              ? 'Transcribe English speech with Whisper Base (on-device)'
+              : 'Transcribe English speech locally (first run downloads the model)';
+    }
   }
 
   window.addEventListener('slimtrim-web-runtime-ready', syncAddonCards);
@@ -390,17 +543,17 @@
       els.fileName.textContent = displayName;
       els.fileName.title = file.name;
       els.fileName.classList.add('is-loaded');
-      els.toolbarFileName.textContent = displayName;
-      els.toolbarFileName.title = file.name;
-      els.fileMeta.textContent = (isVideo ? 'Audio from video · ' : '') + formatTime(engine.buffer.duration) + ' · ' +
-        (engine.buffer.sampleRate / 1000) + ' kHz · ' + engine.buffer.numberOfChannels + ' ch';
+      state.metaPrefix = isVideo ? 'Audio from video · ' : '';
+      updateFileMeta();
       updateFileAnalysis();
-      els.toolbarFileMeta.textContent = (engine.buffer.sampleRate / 1000) + ' kHz · ' +
-        engine.buffer.numberOfChannels + ' ch · ' + formatTime(engine.buffer.duration);
       populateSampleRates();
       setControlsEnabled(true);
       els.transcriptPanel.classList.add('hidden');
       els.transcriptOutput.value = '';
+      state.fadeInMs = 0;
+      state.fadeOutMs = 0;
+      state.activeFade = null;
+      syncFadeUI();
       syncSelectionUI();
       setStatus((isVideo ? 'loaded audio from ' : 'loaded ') + file.name + ' · ' + formatTime(engine.buffer.duration) + ' · ' +
         (engine.buffer.sampleRate / 1000) + ' kHz · ' + engine.buffer.numberOfChannels + ' ch');
@@ -414,8 +567,8 @@
     [els.btnPlay, els.btnStop, els.btnZoomIn, els.btnZoomOut, els.btnZoomFit,
       els.btnExport, els.selStart, els.selEnd, els.btnSelectAll,
       els.btnNormalize, els.btnFadeIn, els.btnFadeOut, els.btnGate,
-      els.btnReverse, els.btnRemoveSilence, els.btnNoiseReduction, els.btnVad, els.btnTranscribe].forEach((el) => { el.disabled = !enabled; });
-    syncNoiseReductionButton();
+      els.btnReverse, els.btnRemoveSilence].forEach((el) => { el.disabled = !enabled; });
+    syncAiTools();
     if (enabled) syncHistoryButtons();
     syncMenus();
   }
@@ -445,6 +598,13 @@
     syncExportControls();
   }
 
+  /** Refresh the inspector track card's duration/format line. */
+  function updateFileMeta() {
+    if (!engine.buffer) return;
+    els.fileMeta.textContent = (state.metaPrefix || '') + formatTime(engine.buffer.duration) + ' · ' +
+      (engine.buffer.sampleRate / 1000) + ' kHz · ' + engine.buffer.numberOfChannels + ' ch';
+  }
+
   /** True when the export format is MP3. */
   function updateFileAnalysis() {
     if (!engine.buffer || !els.fileQuality) return;
@@ -452,10 +612,10 @@
     const peak = analysis.peakDb.toFixed(1);
     if (analysis.clippedPercent > 0.01) {
       els.fileQuality.textContent = peak + ' dBFS · clipped';
-      els.fileQuality.className = 'v mono is-warning';
+      els.fileQuality.className = 'badge mono is-warning';
     } else {
       els.fileQuality.textContent = peak + ' dBFS · clean';
-      els.fileQuality.className = 'v mono';
+      els.fileQuality.className = 'badge mono';
     }
   }
 
@@ -465,21 +625,21 @@
       els.exportBitrate.value = '128';
       els.exportSamplerate.value = '44100';
       els.exportChannels.value = 'mono';
-      els.fadeIn.value = '10';
-      els.fadeOut.value = '40';
+      setFade('in', 10);
+      setFade('out', 40);
     } else if (preset === 'music') {
       els.exportFormat.value = 'wav';
       els.exportBitdepth.value = '24';
       els.exportChannels.value = 'keep';
-      els.fadeIn.value = '0';
-      els.fadeOut.value = '0';
+      setFade('in', 0);
+      setFade('out', 0);
     } else if (preset === 'video') {
       els.exportFormat.value = 'wav';
       els.exportBitdepth.value = '16';
       els.exportSamplerate.value = '48000';
       els.exportChannels.value = 'stereo';
-      els.fadeIn.value = '5';
-      els.fadeOut.value = '20';
+      setFade('in', 5);
+      setFade('out', 20);
     }
     syncExportControls();
   }
@@ -563,8 +723,14 @@
     waveform.setSelection(null, null);
     waveform.setPlayhead(null);
     waveform.setMarkers([]);
+    // Keep fades valid after trim/cut/process changed the buffer length.
+    const durationMs = engine.buffer ? engine.buffer.duration * 1000 : 0;
+    state.fadeInMs = Math.min(state.fadeInMs, durationMs);
+    state.fadeOutMs = Math.min(state.fadeOutMs, Math.max(0, durationMs - state.fadeInMs));
+    syncFadeUI();
     syncSelectionUI();
     syncHistoryButtons();
+    updateFileMeta();
     updateFileAnalysis();
   }
 
@@ -634,7 +800,7 @@
     );
 
     state.noiseReducing = true;
-    syncNoiseReductionButton();
+    syncAiTools();
     syncAddonCards();
     setStatus('reducing noise locally …');
     try {
@@ -656,7 +822,7 @@
       setStatus('noise reduction failed: ' + (error && error.message ? error.message : error), true);
     } finally {
       state.noiseReducing = false;
-      syncNoiseReductionButton();
+      syncAiTools();
       syncAddonCards();
     }
   }
@@ -699,8 +865,8 @@
     sourceNode.buffer = engine.buffer;
     gainNode = ctx.createGain();
 
-    const fadeInSec = Math.min(readMs(els.fadeIn) / 1000, durSec);
-    const fadeOutSec = Math.min(readMs(els.fadeOut) / 1000, durSec - fadeInSec);
+    const fadeInSec = Math.min(state.fadeInMs / 1000, durSec);
+    const fadeOutSec = Math.min(state.fadeOutMs / 1000, durSec - fadeInSec);
     const when = ctx.currentTime + 0.01;
     const g = gainNode.gain;
     g.setValueAtTime(fadeInSec > 0 ? 0 : 1, when);
@@ -762,11 +928,6 @@
     else startPlayback();
   }
 
-  function readMs(input) {
-    const v = parseFloat(input.value);
-    return Number.isFinite(v) && v > 0 ? v : 0;
-  }
-
   // -------------------------------------------------------------- export
   async function doExport() {
     if (!engine.buffer || state.exporting) return;
@@ -802,8 +963,8 @@
       const rendered = await engine.render({
         startSample: sel ? sel.start : undefined,
         endSample: sel ? sel.end : undefined,
-        fadeInMs: readMs(els.fadeIn),
-        fadeOutMs: readMs(els.fadeOut),
+        fadeInMs: state.fadeInMs,
+        fadeOutMs: state.fadeOutMs,
         sampleRate: targetRate,
         channels: channelMode,
       });
@@ -892,7 +1053,42 @@
     btn.addEventListener('mouseenter', () => {
       if (openMenu && openMenu !== menu) toggleMenu(menu);
     });
+    // Keyboard: ArrowDown opens the menu and focuses its first item.
+    btn.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!menu.classList.contains('open')) toggleMenu(menu);
+      const items = menuItems(menu);
+      if (items[0]) items[0].focus();
+    });
+    menu.addEventListener('keydown', (e) => {
+      if (!menu.classList.contains('open')) return;
+      const items = menuItems(menu);
+      if (!items.length) return;
+      const index = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        items[(index + 1) % items.length].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        items[(index - 1 + items.length) % items.length].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenus();
+        btn.focus();
+      } else if (e.key === 'Tab') {
+        closeMenus();
+      }
+    });
   });
+
+  function menuItems(menu) {
+    return Array.from(menu.querySelectorAll('.menu-item')).filter((item) => !item.disabled);
+  }
 
   document.addEventListener('click', (e) => {
     if (!(e.target && e.target.closest && e.target.closest('.menu'))) closeMenus();
@@ -915,14 +1111,40 @@
     return Array.from(document.querySelectorAll('.dialog')).some((d) => !d.classList.contains('hidden'));
   }
 
+  function activeDialog() {
+    return Array.from(document.querySelectorAll('.dialog')).find((d) => !d.classList.contains('hidden')) || null;
+  }
+
+  function dialogFocusables(dialog) {
+    return Array.from(dialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter((el) => !el.disabled && el.offsetParent !== null);
+  }
+
+  let dialogReturnFocus = null;
+
   function openDialog(id) {
-    closeDialogs();
     const d = $(id);
-    if (d) d.classList.remove('hidden');
+    if (!d) return;
+    closeDialogs();
+    const active = document.activeElement;
+    dialogReturnFocus = active && active !== document.body && !(active.closest && active.closest('.menu')) ? active : null;
+    d.classList.remove('hidden');
+    const focusable = dialogFocusables(d)[0];
+    if (focusable) focusable.focus();
   }
 
   function closeDialogs() {
-    document.querySelectorAll('.dialog').forEach((d) => d.classList.add('hidden'));
+    let closed = false;
+    document.querySelectorAll('.dialog').forEach((d) => {
+      if (!d.classList.contains('hidden')) {
+        d.classList.add('hidden');
+        closed = true;
+      }
+    });
+    if (closed && dialogReturnFocus && typeof dialogReturnFocus.focus === 'function') {
+      dialogReturnFocus.focus();
+    }
+    if (closed) dialogReturnFocus = null;
   }
 
   document.querySelectorAll('.dialog [data-close]').forEach((el) => {
@@ -991,7 +1213,8 @@
     const start = startRaw === '' ? 0 : parseSelectionValue(startRaw, sr);
     const end = endRaw === '' ? engine.buffer.length : parseSelectionValue(endRaw, sr);
     if (start === null || end === null) return;
-    commitSelection(start, end);
+    // Typed values are exact: do not snap them to zero crossings/silence.
+    commitSelection(start, end, { snap: false });
   }
 
   function onUnitChanged() {
@@ -1048,6 +1271,37 @@
       : 'smart silence snapping disabled');
   });
 
+  // Fade editors (opened by tapping the fade handles on the waveform).
+  [els.fadeInInput, els.fadeOutInput].forEach((input) => {
+    const which = input === els.fadeInInput ? 'in' : 'out';
+    const apply = () => {
+      const value = parseFloat(input.value);
+      setFade(which, Number.isFinite(value) ? value : 0);
+      const applied = which === 'in' ? state.fadeInMs : state.fadeOutMs;
+      setStatus((which === 'in' ? 'fade in · ' : 'fade out · ') + Math.round(applied) + ' ms');
+    };
+    input.addEventListener('input', apply);
+    input.addEventListener('change', apply);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        apply();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        state.activeFade = null;
+        syncFadeUI();
+      }
+    });
+  });
+  document.querySelectorAll('[data-fade-clear]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const which = button.getAttribute('data-fade-clear');
+      setFade(which, 0, { active: null });
+      setStatus((which === 'in' ? 'fade in' : 'fade out') + ' cleared');
+    });
+  });
+
   els.btnTrim.addEventListener('click', doTrim);
   els.btnCut.addEventListener('click', doCut);
   els.btnNormalize.addEventListener('click', () => doProcess('normalize', -1));
@@ -1061,56 +1315,102 @@
   els.btnRemoveSilence.addEventListener('click', doRemoveSilence);
   els.btnNoiseReduction.addEventListener('click', doNoiseReduction);
   els.btnVad.addEventListener('click', async () => {
-    if (!engine.buffer || !window.slimtrimAddons) return;
-    const pcm = engine.buffer.getChannelData(0).slice();
+    if (!engine.buffer || !window.slimtrimAddons || state.analyzingSpeech) return;
+    if (addonRegistry.vad.status !== 'installed') {
+      setStatus('install Smart voice activity from Tools & add-ons first', true);
+      return;
+    }
+    const sourceBuffer = engine.buffer;
+    const pcm = sourceBuffer.getChannelData(0).slice();
+    state.analyzingSpeech = true;
+    syncAiTools();
     setStatus('analyzing speech regions …');
     try {
-      const result = await window.slimtrimAddons.analyze('vad', pcm, engine.buffer.sampleRate);
-      if (result.regions && result.regions.length) {
-        const first = result.regions[0];
+      const result = await window.slimtrimAddons.analyze('vad', pcm, sourceBuffer.sampleRate, (progress) => {
+        if (progress && progress.id === 'vad' && Number.isFinite(progress.progress)) {
+          setStatus('analyzing speech regions · ' + Math.round(progress.progress * 100) + '%');
+        }
+      });
+      if (engine.buffer !== sourceBuffer) {
+        setStatus('audio changed during analysis; speech regions were discarded', true);
+        return;
+      }
+      const regions = (result && result.regions) || [];
+      if (regions.length) {
+        const first = regions[0];
+        const sr = sourceBuffer.sampleRate;
         commitSelection(first.start, first.end, { snap: false });
-        setStatus('speech detected · ' + result.regions.length + ' region(s)');
+        setStatus('speech detected · ' + regions.length + ' region' + (regions.length === 1 ? '' : 's') +
+          ' · selected ' + formatTime(first.start / sr) + '–' + formatTime(first.end / sr));
       } else {
         clearSelection();
         setStatus('no speech regions detected');
       }
     } catch (error) {
       setStatus('speech analysis failed: ' + (error && error.message ? error.message : error), true);
+    } finally {
+      state.analyzingSpeech = false;
+      syncAiTools();
     }
   });
   els.btnTranscribe.addEventListener('click', async () => {
-    if (!engine.buffer) return;
-    const addons = window.slimtrimAddons || window.slimtrimWebRuntime;
-    if (!addons) {
-      setStatus('local transcription is unavailable in this browser', true);
+    if (!engine.buffer || state.transcribing) return;
+    const desktop = window.slimtrimAddons;
+    const web = window.slimtrimWebRuntime;
+    let addons = null;
+    let modelId = 'transcription';
+    if (desktop) {
+      modelId = preferredTranscriptionId();
+      if (!modelId) {
+        setStatus('install a transcription model from Tools & add-ons first', true);
+        return;
+      }
+      addons = desktop;
+    } else if (web) {
+      addons = web;
+    } else {
+      setStatus('local transcription is unavailable here — use the hosted web build or desktop app', true);
       return;
     }
-    const pcm = engine.buffer.getChannelData(0).slice();
-    els.btnTranscribe.disabled = true;
-    setStatus('loading local transcription model …');
+
+    const sourceBuffer = engine.buffer;
+    const pcm = sourceBuffer.getChannelData(0).slice();
+    state.transcribing = true;
+    syncAiTools();
+    setStatus(desktop ? 'loading local transcription model …' : 'loading browser transcription model …');
     try {
-      const result = await addons.analyze('transcription', pcm, engine.buffer.sampleRate, (progress) => {
-        if (progress && progress.status === 'progress' && Number.isFinite(progress.progress)) {
+      const result = await addons.analyze(modelId, pcm, sourceBuffer.sampleRate, (progress) => {
+        if (!progress) return;
+        if (progress.status === 'ready') {
+          setStatus(desktop ? 'transcribing audio locally …' : 'transcribing in browser …');
+        } else if (progress.status === 'progress' && Number.isFinite(progress.progress)) {
           const name = progress.file ? progress.file.split('/').pop() : 'model';
           setStatus('downloading ' + name + ' · ' + Math.round(progress.progress) + '%');
         }
       });
-      els.transcriptOutput.value = result.text || '';
-      const markers = (result.chunks || []).map((chunk) => {
+      if (engine.buffer !== sourceBuffer) {
+        setStatus('audio changed during transcription; the result was discarded', true);
+        return;
+      }
+      const text = (result && result.text) || '';
+      els.transcriptOutput.value = text;
+      const markers = ((result && result.chunks) || []).map((chunk) => {
         const timestamp = Array.isArray(chunk.timestamp) ? chunk.timestamp : [0, 0];
         const seconds = Number(timestamp[0]);
         return {
-          sample: Math.round((Number.isFinite(seconds) ? seconds : 0) * engine.buffer.sampleRate),
+          sample: Math.round((Number.isFinite(seconds) ? seconds : 0) * sourceBuffer.sampleRate),
           text: chunk.text || '',
         };
       });
       waveform.setMarkers(markers);
-      els.transcriptPanel.classList.toggle('hidden', !result.text);
-      setStatus(result.text ? 'transcription complete · ' + result.text.length + ' characters' : 'no speech detected');
+      els.transcriptPanel.classList.toggle('hidden', !text);
+      const modelLabel = desktop ? addonRegistry[modelId].name : 'Whisper Tiny (browser)';
+      setStatus(text ? 'transcription complete · ' + text.length + ' characters · ' + modelLabel : 'no speech detected');
     } catch (error) {
       setStatus('transcription failed: ' + (error && error.message ? error.message : error), true);
     } finally {
-      els.btnTranscribe.disabled = !engine.buffer;
+      state.transcribing = false;
+      syncAiTools();
     }
   });
 
@@ -1128,26 +1428,44 @@
     button.addEventListener('click', async () => {
       const id = button.getAttribute('data-addon');
       if (!window.slimtrimAddons) {
-        setStatus('downloads are available in the desktop app', true);
+        setStatus('model downloads are available in the desktop app', true);
         return;
       }
       const addon = addonRegistry[id];
-      if (!addon) return;
+      if (!addon || addon.type === 'bundled' || state.installingAddon) return;
       try {
         if (addon.status === 'installed') {
           await window.slimtrimAddons.remove(id);
           addon.status = 'available';
           setStatus(addon.name + ' removed');
         } else if (addon.status === 'available') {
-          button.disabled = true;
-          button.textContent = 'Installing…';
-          await window.slimtrimAddons.install(id);
+          state.installingAddon = id;
+          state.installProgress = 0;
+          syncAddonCards();
+          setStatus('downloading ' + addon.name + ' …');
+          const unsubscribe = typeof window.slimtrimAddons.onProgress === 'function'
+            ? window.slimtrimAddons.onProgress((progress) => {
+                if (!progress || progress.id !== id || progress.phase !== 'download' || !progress.total) return;
+                const fileFraction = progress.fileTotal > 0 ? Math.min(1, progress.fileBytes / progress.fileTotal) : 1;
+                state.installProgress = Math.min(1, (progress.index - 1 + fileFraction) / progress.total);
+                syncAddonCards();
+              })
+            : null;
+          try {
+            await window.slimtrimAddons.install(id);
+          } finally {
+            if (unsubscribe) unsubscribe();
+            state.installingAddon = null;
+            state.installProgress = 0;
+          }
           addon.status = 'installed';
-          setStatus(addon.name + ' installed');
+          setStatus(addon.name + ' installed · ready to use');
         }
-        syncAddonCards();
       } catch (error) {
         setStatus('add-on install failed: ' + (error && error.message ? error.message : error), true);
+      } finally {
+        state.installingAddon = null;
+        state.installProgress = 0;
         syncAddonCards();
       }
     });
@@ -1205,6 +1523,33 @@
     const typing = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
     const mod = e.ctrlKey || e.metaKey;
 
+    // Modal dialogs own the keyboard: Esc closes, Tab stays inside, editor
+    // shortcuts are suspended.
+    const dialog = activeDialog();
+    if (dialog) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeDialogs();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = dialogFocusables(dialog);
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const current = document.activeElement;
+          if (e.shiftKey && (current === first || !dialog.contains(current))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && (current === last || !dialog.contains(current))) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+      return;
+    }
+
     if (mod && (e.key === 'z' || e.key === 'Z')) {
       e.preventDefault();
       if (e.shiftKey) doRedo(); else doUndo();
@@ -1238,6 +1583,11 @@
     if (e.key === 'Escape') {
       if (openMenu) { closeMenus(); return; }
       if (anyDialogOpen()) { closeDialogs(); return; }
+      if (state.activeFade) {
+        state.activeFade = null;
+        syncFadeUI();
+        return;
+      }
       clearSelection();
       return;
     }
@@ -1282,6 +1632,7 @@
   setControlsEnabled(false);
   els.btnUndo.disabled = true;
   els.btnRedo.disabled = true;
+  syncFadeUI();
   syncSelectionUI();
   syncExportControls();
 })();

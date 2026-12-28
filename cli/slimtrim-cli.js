@@ -88,51 +88,114 @@ async function analyze(input) {
   };
 }
 
-function buildAudioFilter(options) {
-  const filters = [];
-  if (options.trim) {
-    const parts = options.trim.split(':');
-    if (parts.length === 2) filters.push('atrim=start=' + parts[0] + ':end=' + parts[1]);
+const BIT_DEPTHS = ['8', '16', '24', '32', 'float32'];
+
+function finiteNumber(value, name, options = {}) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error(name + ' must be a number (got ' + value + ')');
+  if (options.min !== undefined && number < options.min) {
+    throw new Error(name + ' must be >= ' + options.min + ' (got ' + value + ')');
   }
+  if (options.max !== undefined && number > options.max) {
+    throw new Error(name + ' must be <= ' + options.max + ' (got ' + value + ')');
+  }
+  return number;
+}
+
+function parseRange(value, label) {
+  const parts = String(value).split(':');
+  if (parts.length !== 2) throw new Error(label + ' expects start:end in seconds');
+  const start = finiteNumber(parts[0], label + ' start', { min: 0 });
+  const end = finiteNumber(parts[1], label + ' end', { min: 0 });
+  if (end <= start) throw new Error(label + ' end must be greater than start');
+  return { start, end };
+}
+
+/**
+ * Build the FFmpeg audio filter chain applied after trim/cut.
+ * A fade-out is anchored to the end of the audio via reverse/fade/reverse so
+ * the output length never has to be probed first.
+ */
+function buildAudioFilters(options) {
+  const filters = [];
   if (options.normalize) filters.push('loudnorm=I=-14:LRA=11:TP=-1');
-  if (options.gate) filters.push('agate=threshold=' + options.gate + ':ratio=2:attack=5:release=100');
+  if (options.gate !== undefined && options.gate !== true) {
+    const threshold = finiteNumber(options.gate, '--gate', { min: -90, max: 0 });
+    filters.push('agate=threshold=' + threshold + ':ratio=2:attack=5:release=100');
+  }
   if (options.reverse) filters.push('areverse');
-  if (options.fadeIn) filters.push('afade=t=in:d=' + options.fadeIn);
-  if (options.fadeOut) filters.push('afade=t=out:st=' + (options.fadeOutStart || 0) + ':d=' + options.fadeOut);
-  if (options.channels === 'mono') filters.push('pan=mono|c0=0.5*c0+0.5*c1');
-  if (options.channels === 'stereo') filters.push('aformat=channel_layouts=stereo');
+  if (options.fadeIn !== undefined && options.fadeIn !== true) {
+    const fadeIn = finiteNumber(options.fadeIn, '--fade-in', { min: 0 });
+    if (fadeIn > 0) filters.push('afade=t=in:d=' + fadeIn);
+  }
+  if (options.fadeOut !== undefined && options.fadeOut !== true) {
+    const fadeOut = finiteNumber(options.fadeOut, '--fade-out', { min: 0 });
+    if (fadeOut > 0) filters.push('areverse', 'afade=t=in:d=' + fadeOut, 'areverse');
+  }
   return filters;
+}
+
+/**
+ * Build a single filter_complex graph: trim/cut -> DSP chain -> [out].
+ */
+function buildFilterGraph(options) {
+  const chains = [];
+  if (options.cut) {
+    const range = parseRange(options.cut, 'cut');
+    chains.push('[0:a]atrim=start=0:end=' + range.start + ',asetpts=PTS-STARTPTS[before]');
+    chains.push('[0:a]atrim=start=' + range.end + ',asetpts=PTS-STARTPTS[after]');
+    chains.push('[before][after]concat=n=2:v=0:a=1[joined]');
+  } else if (options.trim) {
+    const range = parseRange(options.trim, 'trim');
+    chains.push('[0:a]atrim=start=' + range.start + ':end=' + range.end + ',asetpts=PTS-STARTPTS[joined]');
+  } else {
+    chains.push('[0:a]anull[joined]');
+  }
+  const filters = buildAudioFilters(options);
+  if (filters.length) {
+    chains.push('[joined]' + filters.join(',') + '[out]');
+  } else {
+    chains.push('[joined]anull[out]');
+  }
+  return chains.join(';');
+}
+
+function resolveFormat(output, options) {
+  if (options.format === 'mp3' || options.format === 'wav') return options.format;
+  if (options.format !== undefined && options.format !== true) {
+    throw new Error('--format must be wav or mp3 (got ' + options.format + ')');
+  }
+  const ext = path.extname(output).toLowerCase();
+  if (ext === '.mp3') return 'mp3';
+  if (ext === '.wav') return 'wav';
+  return options.defaultFormat === 'mp3' ? 'mp3' : 'wav';
 }
 
 async function exportAudio(input, output, options) {
   if (!fs.existsSync(input)) throw new Error('input file not found: ' + input);
-  const ext = path.extname(output).toLowerCase();
-  const format = ext === '.mp3' ? 'mp3' : 'wav';
+  const format = resolveFormat(output, options);
   const args = ['-y', '-hide_banner', '-i', input];
-  const filters = buildAudioFilter(options);
-  if (options.cut) {
-    const parts = options.cut.split(':');
-    args.push('-filter_complex',
-      '[0:a]atrim=start=0:end=' + parts[0] + '[before];' +
-      '[0:a]atrim=start=' + parts[1] + '[after];' +
-      '[before][after]concat=n=2:v=0:a=1'
-    );
-  } else if (filters.length) {
-    args.push('-af', filters.join(','));
+  args.push('-filter_complex', buildFilterGraph(options), '-map', '[out]');
+  if (options.rate !== undefined && options.rate !== true) {
+    args.push('-ar', String(Math.round(finiteNumber(options.rate, '--rate', { min: 1000, max: 384000 }))));
   }
-  if (options.rate) args.push('-ar', String(options.rate));
+  if (options.channels === 'mono' || options.channels === 'stereo') {
+    args.push('-ac', options.channels === 'mono' ? '1' : '2');
+  } else if (options.channels !== undefined && options.channels !== 'keep' && options.channels !== true) {
+    throw new Error('--channels must be mono, stereo, or keep (got ' + options.channels + ')');
+  }
   if (format === 'mp3') {
-    args.push('-codec:a', 'libmp3lame', '-b:a', (options.bitrate || 192) + 'k');
-  } else if (options.bitdepth === '24') {
-    args.push('-c:a', 'pcm_s24le');
-  } else if (options.bitdepth === '32') {
-    args.push('-c:a', 'pcm_s32le');
-  } else if (options.bitdepth === '8') {
-    args.push('-c:a', 'pcm_u8');
-  } else if (options.bitdepth === 'float32') {
-    args.push('-c:a', 'pcm_f32le');
+    const bitrate = options.bitrate !== undefined && options.bitrate !== true
+      ? Math.round(finiteNumber(options.bitrate, '--bitrate', { min: 8, max: 320 }))
+      : 192;
+    args.push('-codec:a', 'libmp3lame', '-b:a', bitrate + 'k', '-f', 'mp3');
   } else {
-    args.push('-c:a', 'pcm_s16le');
+    const bitdepth = options.bitdepth !== undefined && options.bitdepth !== true ? String(options.bitdepth) : '16';
+    if (!BIT_DEPTHS.includes(bitdepth)) {
+      throw new Error('--bitdepth must be one of ' + BIT_DEPTHS.join(', ') + ' (got ' + options.bitdepth + ')');
+    }
+    const codecs = { 8: 'pcm_u8', 16: 'pcm_s16le', 24: 'pcm_s24le', 32: 'pcm_s32le', float32: 'pcm_f32le' };
+    args.push('-c:a', codecs[bitdepth], '-f', 'wav');
   }
   args.push(output);
   await run(ffmpeg, args);
@@ -152,8 +215,11 @@ function usage() {
     '',
     'Options:',
     '  --format wav|mp3  --bitdepth 16|24|32|8|float32  --rate 48000',
-    '  --channels mono|stereo  --bitrate 128  --normalize  --gate -45',
+    '  --channels mono|stereo|keep  --bitrate 128  --normalize  --gate -45',
     '  --reverse  --fade-in 0.1  --fade-out 0.2  --json',
+    '',
+    'Presets: --preset podcast|music|video (export command).',
+    'Output format follows --format, then the output extension, then the preset.',
   ].join('\n');
 }
 
@@ -167,45 +233,68 @@ async function main() {
   }
 
   const input = values.input;
-  if (command !== 'analyze' && (!input || !values.output)) {
+  if (typeof input !== 'string' || !input) throw new Error('--input is required');
+  if (command !== 'analyze' && (typeof values.output !== 'string' || !values.output)) {
     throw new Error('analyze requires --input; edit/export commands require --input and --output');
   }
-  if (!input) throw new Error('--input is required');
+  if (command !== 'analyze' && !fs.existsSync(input)) {
+    throw new Error('input file not found: ' + input);
+  }
+
+  const shared = () => ({
+    format: values.format,
+    channels: values.channels,
+    rate: values.rate,
+    bitdepth: values.bitdepth,
+    bitrate: values.bitrate,
+    normalize: values.normalize,
+    gate: values.gate,
+    reverse: values.reverse,
+    fadeIn: values['fade-in'],
+    fadeOut: values['fade-out'],
+  });
 
   let result;
   if (command === 'analyze') {
     result = await analyze(input);
   } else if (command === 'trim') {
-    const start = values.start || '0';
-    const end = values.end;
-    if (!end) throw new Error('--end is required for trim');
-    result = await exportAudio(input, values.output, { trim: start + ':' + end, channels: values.channels, rate: values.rate, bitdepth: values.bitdepth, bitrate: values.bitrate, normalize: values.normalize, gate: values.gate, reverse: values.reverse, fadeIn: values['fade-in'], fadeOut: values['fade-out'] });
+    const start = values.start === undefined ? 0 : finiteNumber(values.start, '--start', { min: 0 });
+    if (values.end === undefined) throw new Error('--end is required for trim');
+    const end = finiteNumber(values.end, '--end', { min: 0 });
+    if (end <= start) throw new Error('--end must be greater than --start');
+    result = await exportAudio(input, values.output, { ...shared(), trim: start + ':' + end });
   } else if (command === 'cut') {
-    const start = values.start;
-    const end = values.end;
-    if (!start || !end) throw new Error('--start and --end are required for cut');
-    result = await exportAudio(input, values.output, { cut: start + ':' + end, channels: values.channels, rate: values.rate, bitdepth: values.bitdepth, bitrate: values.bitrate, normalize: values.normalize, gate: values.gate, reverse: values.reverse, fadeIn: values['fade-in'], fadeOut: values['fade-out'] });
+    if (values.start === undefined || values.end === undefined) throw new Error('--start and --end are required for cut');
+    const start = finiteNumber(values.start, '--start', { min: 0 });
+    const end = finiteNumber(values.end, '--end', { min: 0 });
+    if (end <= start) throw new Error('--end must be greater than --start');
+    result = await exportAudio(input, values.output, { ...shared(), cut: start + ':' + end });
   } else if (command === 'export') {
     const preset = values.preset;
     const presetValues = preset === 'podcast'
-      ? { format: 'mp3', bitrate: 128, channels: 'mono', rate: 44100, fadeIn: 0.01, fadeOut: 0.04 }
+      ? { defaultFormat: 'mp3', bitrate: 128, channels: 'mono', rate: 44100, fadeIn: 0.01, fadeOut: 0.04 }
       : preset === 'music'
-        ? { format: 'wav', bitdepth: '24', channels: 'keep' }
+        ? { defaultFormat: 'wav', bitdepth: '24', channels: 'keep' }
         : preset === 'video'
-          ? { format: 'wav', bitdepth: '16', channels: 'stereo', rate: 48000, fadeIn: 0.005, fadeOut: 0.02 }
+          ? { defaultFormat: 'wav', bitdepth: '16', channels: 'stereo', rate: 48000, fadeIn: 0.005, fadeOut: 0.02 }
           : {};
+    const sharedOptions = shared();
+    const pick = (key) => {
+      const value = sharedOptions[key];
+      return value === undefined || value === true ? presetValues[key] : value;
+    };
     result = await exportAudio(input, values.output, {
-      ...presetValues,
-      channels: values.channels || presetValues.channels,
-      rate: values.rate || presetValues.rate,
-      bitdepth: values.bitdepth || presetValues.bitdepth,
-      bitrate: values.bitrate || presetValues.bitrate,
-      normalize: values.normalize,
-      gate: values.gate,
-      reverse: values.reverse,
-      fadeIn: values['fade-in'] || presetValues.fadeIn,
-      fadeOut: presetValues.fadeOut ? (presetValues.fadeOut) : values['fade-out'],
-      fadeOutStart: 0,
+      format: values.format,
+      defaultFormat: presetValues.defaultFormat,
+      channels: pick('channels'),
+      rate: pick('rate'),
+      bitdepth: pick('bitdepth'),
+      bitrate: pick('bitrate'),
+      normalize: sharedOptions.normalize,
+      gate: sharedOptions.gate,
+      reverse: sharedOptions.reverse,
+      fadeIn: pick('fadeIn'),
+      fadeOut: pick('fadeOut'),
     });
   } else {
     throw new Error('unknown command: ' + command);

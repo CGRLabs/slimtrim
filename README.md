@@ -11,7 +11,13 @@ dependencies installed with npm.
   shortcut hints), grouped toolbar, inspector sidebar, status bar, and modal
   dialogs (keyboard shortcuts, about).
 - **Waveform view** with smooth zoom from whole-file overview down to *individual
-  samples*, panning, and an adaptive time ruler.
+  samples*, panning, and an adaptive time ruler. The waveform draws an exact
+  per-pixel peak envelope with an RMS core (across all channels), and expands
+  vertically when zoomed in so quiet sample-level detail stays readable.
+- **Fade handles on the waveform** – drag the handles at the top corners of the
+  waveform to pull out linear fade-ins / fade-outs, tap a handle to open its
+  editor beside it (exact value in ms, or Clear). Fades apply to export and the
+  playback preview.
 - **Sample-precise selection** – drag on the waveform, resize edges, or type exact
   values. Readouts in **milliseconds or samples** (switchable).
 - **Trimming & cutting** with op-based undo/redo (memory stays flat no matter how
@@ -19,15 +25,20 @@ dependencies installed with npm.
 - **Zero-crossing snap** and optional **smart silence snap** for cleaner edit boundaries.
 - **Playback** of the selection (or the whole file) with optional fade preview.
 - **Audio tools**: normalize, fade in/out, noise gate, reverse, and remove silence.
-- **AI noise reduction** on the desktop app: download the optional UL-UNAS model
-  and reduce background noise in the selection or whole file. Processing is local
-  and can be undone.
+- **AI tools (on-device, optional models)**:
+  - **Smart voice activity** (Silero VAD, ~2.1 MB) – finds speech regions so you
+    can jump straight to the talking.
+  - **Noise reduction** (UL-UNAS, ~0.8 MB) – cleans steady background noise in
+    the selection or whole file. Processing is local and reversible via undo.
+  - **Speech transcription** (English) – Whisper Tiny (~41 MB, fast) or Whisper
+    Base (~80 MB, higher accuracy) on the desktop app; Whisper Tiny runs in the
+    hosted web build. Produces text plus timestamp markers on the waveform.
 - **Audio quality readout** for peak level and clipping.
 - **WAV export with a full conversion matrix**:
   - bit depth: 8 / 16 / 24 / 32-bit PCM or 32-bit float
   - sample rate: keep, or resample to 8 / 11.025 / 16 / 22.05 / 32 / 44.1 / 48 / 88.2 / 96 / 192 kHz
   - channels: keep, mono mixdown, or stereo
-  - linear fade in / fade out (ms)
+  - linear fade in / fade out from the waveform handles
 - **Export presets** for podcast/voice, music, and video/social.
 - **MP3 export** (constant bitrate, vendored pure-JS LAME port):
   - bitrate: 32–320 kbps, automatically limited per MPEG rules (≤160 kbps at
@@ -37,9 +48,8 @@ dependencies installed with npm.
   **Formats out**: WAV (PCM/float) or MP3.
 - Drag & drop files straight onto the window.
 - **Video audio import** in the Electron app and hosted web build (audio track only).
-- **Optional local AI**: English transcription is available in the hosted web build
-  and desktop app after its model downloads; speech-region detection and noise
-  reduction are available in the desktop app after installing their models.
+- **Optional local AI**: models are installed on demand from the add-ons dialog,
+  run entirely on your device, and never upload audio.
 
 ## Quick start
 
@@ -58,11 +68,14 @@ To build the hosted static site, install dependencies and run Vite:
 
 ```powershell
 npm install
-npx vite build
+npm run build:web      # or: npx vite build
+npm run preview:web    # serve the built site locally at /slimtrim/
 ```
 
 The build output is written to `web-dist/`; the configured base path is
-`/slimtrim/` (for example, a GitHub Pages project site).
+`/slimtrim/` (for example, a GitHub Pages project site). The build copies the
+classic editor scripts into `web-dist/js/` and bundles the optional browser
+runtime (`web-runtime.js` + transcription worker).
 
 ## Keyboard shortcuts
 
@@ -83,9 +96,9 @@ The build output is written to `web-dist/`; the configured base path is
 | `←` / `→` | nudge selection start edge by 1 sample |
 | `Shift+←` / `Shift+→` | nudge selection end edge by 1 sample |
 
-Mouse: drag to select · drag a selection edge to resize · middle-drag or
-`Shift`+drag to pan · wheel to zoom at the cursor · `Shift`+wheel to pan ·
-double-click to fit.
+Mouse: drag to select · drag a selection edge to resize · drag the corner
+handles to set fades · middle-drag or `Shift`+drag to pan · wheel to zoom at
+the cursor · `Shift`+wheel to pan · double-click to fit.
 
 ## Good to know
 
@@ -105,12 +118,15 @@ double-click to fit.
 - The ruler switches to sub-millisecond ticks (unique labels from 0.1 ms) once you
   zoom in to the sample level.
 - Audio editing and model inference run locally. Optional models are downloaded
-  from their upstream providers when installed or first used; model downloads
-  require an internet connection.
-- AI noise reduction and speech-region detection currently require the desktop
-  app; transcription also runs in the hosted browser build.
-- The desktop add-on manager supports Smart voice activity, Speech
-  transcription, and UL-UNAS noise reduction.
+  from their upstream providers when installed (desktop) or first used (browser
+  transcription); model downloads require an internet connection.
+- AI noise reduction and speech-region detection require the desktop app.
+  Transcription runs in the desktop app (Tiny or Base) and the hosted browser
+  build (Tiny via WebAssembly). If both desktop transcription models are
+  installed, Transcribe uses Whisper Base.
+- The desktop add-on manager supports Smart voice activity, Speech transcription
+  (fast and higher accuracy), and UL-UNAS noise reduction. Model files are
+  cached in the app data folder and reused across runs.
 - The CLI uses FFmpeg (provided by `@ffmpeg-installer/ffmpeg` when installed via
   npm) and is separate from the browser app.
 
@@ -140,11 +156,15 @@ slimtrim/
 ├── cli/
 │   └── slimtrim-cli.js   # FFmpeg-powered analyze/trim/cut/export commands
 ├── test/
-│   └── cli.test.js       # CLI and model integration tests
+│   ├── addon-manager.test.js      # add-on install/remove + resampling tests
+│   ├── cli.test.js                # CLI and model integration tests
+│   ├── noise-reducer.test.js      # UL-UNAS noise reduction tests
+│   ├── web-build.test.js          # hosted build asset integrity test
+│   └── electron-*.js              # manual Electron CDP smoke scripts
 ├── build/
 │   └── icon.ico          # app icon (multi-size)
 ├── package.json          # app dependencies, scripts, and packaging config
-├── vite.config.js        # hosted static web build configuration
+├── vite.config.mjs       # hosted static web build configuration
 ├── SPEC.md               # original core-browser design contract
 └── README.md
 ```
@@ -180,7 +200,19 @@ npm run slimtrim -- export --input input.wav --preset podcast --output output.mp
 ```
 
 The CLI requires npm dependencies and FFmpeg. `npm run slimtrim -- --help` lists
-commands and options. Run its focused tests with `npm run test:cli`.
+commands and options. Useful details:
+
+- Output format follows `--format wav|mp3`, then the output extension, then the
+  export preset.
+- `--channels mono|stereo|keep`, `--rate <Hz>`, `--bitdepth`, `--bitrate`,
+  `--normalize`, `--gate <dB>`, `--reverse`, `--fade-in <s>`, `--fade-out <s>`
+  work with `trim`, `cut`, and `export`; filters are applied after the edit.
+- Fade-out is anchored to the end of the audio, so presets such as `podcast`
+  and `video` stay audible.
+- Invalid ranges or options exit with code 1 and a JSON error on stderr.
+
+Tests: `npm test` runs everything, `npm run test:cli` runs the CLI/model tests,
+and `npm run test:web` rebuilds and validates the hosted site.
 
 ## Lite and Pro releases
 
@@ -225,10 +257,21 @@ Windows v1.0.0 downloads:
 
 ## Project status
 
-The core editor, both desktop editions, export presets, CLI, and optional
-transcription, speech-detection, and noise-reduction integrations are implemented.
-The browser build and focused tests pass; smoke-test the Windows installers on
-target machines before calling a release production-ready.
+The core editor, both desktop editions, export presets, CLI, hosted web build,
+and optional transcription, speech-detection, and noise-reduction integrations
+are implemented. Automated tests cover the CLI, the hosted build, the add-on
+installer, and the noise-reduction model (`npm test`).
+
+Before publishing a new release:
+
+- Re-run `npm test` and `npm run build:web`, and publish `web-dist/` if the
+  hosted site changed.
+- Rebuild the Windows installers with `npm run package` and smoke-test them on
+  a clean Windows machine (install, video import, model download/inference,
+  export). The Electron UI cannot be launched in headless CI, so those steps
+  remain manual.
+- Model downloads depend on Hugging Face / GitHub availability; the add-on
+  dialog reports download progress and surfaces network errors.
 
 ## Optional model downloads
 
@@ -238,10 +281,15 @@ inside the Electron application data folder and can be removed individually.
 - **Smart voice activity:** Silero VAD, MIT license, float ONNX, ~2.1 MB
   - https://huggingface.co/onnx-community/silero-vad/resolve/main/onnx/model.onnx
   - License: https://huggingface.co/onnx-community/silero-vad/resolve/main/LICENSE
-- **Speech transcription:** Whisper Tiny English, Apache-2.0, quantized ONNX bundle, ~41 MB
+- **Speech transcription (fast):** Whisper Tiny English, Apache-2.0, quantized ONNX bundle, ~41 MB
   - https://huggingface.co/Xenova/whisper-tiny.en
   - Runtime bundle: https://huggingface.co/Xenova/whisper-tiny.en/tree/main/onnx
   - Base model: https://huggingface.co/openai/whisper-tiny.en
+- **Speech transcription (higher accuracy):** Whisper Base English, Apache-2.0,
+  quantized ONNX bundle, ~80 MB (desktop only)
+  - https://huggingface.co/Xenova/whisper-base.en
+  - Runtime bundle: https://huggingface.co/Xenova/whisper-base.en/tree/main/onnx
+  - Base model: https://huggingface.co/openai/whisper-base.en
 - **Noise reduction:** UL-UNAS streaming speech enhancement, MIT, ~0.8 MB
   - https://github.com/Xiaobin-Rong/ul-unas
   - The app downloads the pinned ONNX model from the official upstream repository.

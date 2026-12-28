@@ -45,6 +45,7 @@ self.addEventListener('message', async (event) => {
       throw new Error('The audio buffer is empty or has an invalid sample rate.');
     }
     const transcriber = await getTranscriber(message.id);
+    self.postMessage({ id: message.id, type: 'progress', progress: { status: 'ready' } });
     const result = await transcriber(resampleTo16k(samples, message.sampleRate), {
       chunk_length_s: 30,
       stride_length_s: 5,

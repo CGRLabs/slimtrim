@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="SlimTrim – a local-first, sample-precise audio trimmer and editor for the browser and Windows desktop.">
+  <meta name="theme-color" content="#0e1014">
   <title>SlimTrim – lightweight audio trimmer</title>
   <link rel="icon" type="image/png" href="build/icon-256.png">
   <link rel="stylesheet" href="css/style.css">
@@ -105,15 +107,11 @@
       </button>
       <input type="file" id="file-input" accept="audio/*,video/*,.wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,.webm,.mp4,.mov,.m4v,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.3gp,.ts,.mts,.m2ts" hidden>
       <span class="tb-sep" aria-hidden="true"></span>
-      <div class="toolbar-context" aria-live="polite">
-        <span id="toolbar-file-name" class="toolbar-file-name">No file open</span>
-        <span id="toolbar-file-meta" class="toolbar-file-meta">Ready</span>
-      </div>
       <span class="toolbar-spacer" aria-hidden="true"></span>
-      <button id="btn-undo" class="btn btn-icon" title="Undo (Ctrl+Z)" disabled>
+      <button id="btn-undo" class="btn btn-icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
       </button>
-      <button id="btn-redo" class="btn btn-icon" title="Redo (Ctrl+Shift+Z)" disabled>
+      <button id="btn-redo" class="btn btn-icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/></svg>
       </button>
       <span class="tb-sep" aria-hidden="true"></span>
@@ -138,10 +136,10 @@
       </div>
       <span class="tb-sep" aria-hidden="true"></span>
       <div class="btn-group">
-        <button id="btn-zoom-out" class="btn btn-icon" title="Zoom out (−)" disabled>
+        <button id="btn-zoom-out" class="btn btn-icon" title="Zoom out (−)" aria-label="Zoom out" disabled>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/></svg>
         </button>
-        <button id="btn-zoom-in" class="btn btn-icon" title="Zoom in (+)" disabled>
+        <button id="btn-zoom-in" class="btn btn-icon" title="Zoom in (+)" aria-label="Zoom in" disabled>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
         </button>
         <button id="btn-zoom-fit" class="btn" title="Fit whole file (0)" disabled><span>Fit</span></button>
@@ -191,29 +189,48 @@
             <span class="drop-sub">Release anywhere to open the file</span>
           </div>
         </div>
+
+        <!-- Fade handles are dragged directly on the waveform; tapping one
+             opens these editors on its side of the audio. -->
+        <div id="fade-editor-in" class="fade-editor fade-editor-in hidden" data-fade="in">
+          <span class="fade-editor-dot" aria-hidden="true"></span>
+          <span class="fade-editor-title">Fade in</span>
+          <span class="input-unit">
+            <input id="fade-in-input" class="mono" type="number" min="0" step="10" value="0" aria-label="Fade in duration in milliseconds">
+            <span class="unit-suffix">ms</span>
+          </span>
+          <button class="btn btn-sm fade-editor-clear" type="button" data-fade-clear="in" title="Remove fade in">Clear</button>
+        </div>
+        <div id="fade-editor-out" class="fade-editor fade-editor-out hidden" data-fade="out">
+          <span class="fade-editor-dot" aria-hidden="true"></span>
+          <span class="fade-editor-title">Fade out</span>
+          <span class="input-unit">
+            <input id="fade-out-input" class="mono" type="number" min="0" step="10" value="0" aria-label="Fade out duration in milliseconds">
+            <span class="unit-suffix">ms</span>
+          </span>
+          <button class="btn btn-sm fade-editor-clear" type="button" data-fade-clear="out" title="Remove fade out">Clear</button>
+        </div>
       </main>
 
       <aside id="inspector" aria-label="Inspector">
         <section class="panel">
           <header class="panel-title">File</header>
           <div class="panel-body">
-            <div class="kv">
-              <span class="k">Name</span>
-              <span class="v" id="file-name" title="">no file loaded</span>
-            </div>
-            <div class="kv">
-              <span class="k">Details</span>
-              <span class="v mono" id="file-meta">–</span>
-            </div>
-            <div class="kv">
-              <span class="k">Quality</span>
-              <span class="v mono" id="file-quality">–</span>
+            <div class="track-card">
+              <div class="track-name" id="file-name" title="">No file loaded</div>
+              <div class="track-meta mono" id="file-meta">Open or drop an audio file to begin</div>
+              <div class="track-badges">
+                <span class="badge mono" id="file-quality" title="Peak level and clipping">–</span>
+              </div>
             </div>
           </div>
         </section>
 
         <section class="panel">
-          <header class="panel-title">Selection</header>
+          <header class="panel-title panel-title-row">
+            <span>Selection</span>
+            <span id="sel-length" class="mono panel-value">–</span>
+          </header>
           <div class="panel-body">
             <div class="row">
               <label for="sel-start">Start</label>
@@ -230,48 +247,9 @@
                 <option value="samples">samples</option>
               </select>
             </div>
-            <div class="row">
-              <span class="field-label">Length</span>
-              <span id="sel-length" class="mono value">–</span>
-            </div>
             <div class="row-btns">
               <button id="btn-select-all" class="btn btn-sm" type="button" data-action="select-all" title="Select the whole file (Ctrl+A)" disabled>Select all</button>
               <button id="btn-clear-sel" class="btn btn-sm" type="button" data-action="clear-sel" title="Clear selection (Esc)" disabled>Clear</button>
-            </div>
-          </div>
-        </section>
-
-        <section class="panel" id="tools-panel">
-          <header class="panel-title">Tools</header>
-          <div class="panel-body">
-            <div class="tool-grid">
-              <button id="btn-normalize" class="btn btn-sm" type="button" disabled>Normalize</button>
-              <button id="btn-fade-in" class="btn btn-sm" type="button" disabled>Fade in</button>
-              <button id="btn-fade-out" class="btn btn-sm" type="button" disabled>Fade out</button>
-              <button id="btn-gate" class="btn btn-sm" type="button" disabled>Gate</button>
-              <button id="btn-reverse" class="btn btn-sm" type="button" disabled>Reverse</button>
-              <button id="btn-remove-silence" class="btn btn-sm" type="button" disabled>Remove silence</button>
-              <button id="btn-noise-reduction" class="btn btn-sm" type="button" disabled>Reduce noise</button>
-              <button id="btn-vad" class="btn btn-sm" type="button" disabled>Analyze speech</button>
-              <button id="btn-transcribe" class="btn btn-sm" type="button" disabled>Transcribe</button>
-            </div>
-            <div id="transcript-panel" class="transcript-panel hidden">
-              <label for="transcript-output">Transcript (English)</label>
-              <textarea id="transcript-output" rows="5" readonly spellcheck="false"></textarea>
-            </div>
-            <div class="row tool-option">
-              <label for="gate-threshold">Gate</label>
-              <span class="input-unit">
-                <input id="gate-threshold" class="mono" type="number" min="-90" max="0" step="1" value="-45">
-                <span class="unit-suffix">dB</span>
-              </span>
-            </div>
-            <div class="row tool-option">
-              <label for="silence-duration">Silence</label>
-              <span class="input-unit">
-                <input id="silence-duration" class="mono" type="number" min="20" max="5000" step="10" value="180">
-                <span class="unit-suffix">ms</span>
-              </span>
             </div>
           </div>
         </section>
@@ -334,24 +312,48 @@
                 <option value="stereo">stereo</option>
               </select>
             </div>
-            <div class="row">
-              <label for="fade-in">Fade in</label>
-              <span class="input-unit">
-                <input id="fade-in" class="mono" type="number" min="0" step="1" value="0">
-                <span class="unit-suffix">ms</span>
-              </span>
-            </div>
-            <div class="row">
-              <label for="fade-out">Fade out</label>
-              <span class="input-unit">
-                <input id="fade-out" class="mono" type="number" min="0" step="1" value="0">
-                <span class="unit-suffix">ms</span>
-              </span>
-            </div>
             <button id="btn-export" class="btn btn-primary btn-block" title="Export the selection (or whole file)" disabled>
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
               <span id="btn-export-label">Export WAV</span>
             </button>
+          </div>
+        </section>
+
+        <section class="panel" id="tools-panel">
+          <header class="panel-title">Tools</header>
+          <div class="panel-body">
+            <div class="tool-grid">
+              <button id="btn-normalize" class="btn btn-sm" type="button" disabled>Normalize</button>
+              <button id="btn-fade-in" class="btn btn-sm" type="button" disabled>Fade in</button>
+              <button id="btn-fade-out" class="btn btn-sm" type="button" disabled>Fade out</button>
+              <button id="btn-gate" class="btn btn-sm" type="button" disabled>Gate</button>
+              <button id="btn-reverse" class="btn btn-sm" type="button" disabled>Reverse</button>
+              <button id="btn-remove-silence" class="btn btn-sm" type="button" disabled>Remove silence</button>
+            </div>
+            <div class="tool-divider"><span>On-device AI</span></div>
+            <div class="tool-grid tool-grid-ai">
+              <button id="btn-noise-reduction" class="btn btn-sm" type="button" disabled>Reduce noise</button>
+              <button id="btn-vad" class="btn btn-sm" type="button" disabled>Analyze speech</button>
+              <button id="btn-transcribe" class="btn btn-sm" type="button" disabled>Transcribe</button>
+            </div>
+            <div id="transcript-panel" class="transcript-panel hidden">
+              <label for="transcript-output">Transcript (English)</label>
+              <textarea id="transcript-output" rows="5" readonly spellcheck="false"></textarea>
+            </div>
+            <div class="row tool-option">
+              <label for="gate-threshold">Gate</label>
+              <span class="input-unit">
+                <input id="gate-threshold" class="mono" type="number" min="-90" max="0" step="1" value="-45">
+                <span class="unit-suffix">dB</span>
+              </span>
+            </div>
+            <div class="row tool-option">
+              <label for="silence-duration">Silence</label>
+              <span class="input-unit">
+                <input id="silence-duration" class="mono" type="number" min="20" max="5000" step="10" value="180">
+                <span class="unit-suffix">ms</span>
+              </span>
+            </div>
           </div>
         </section>
       </aside>
@@ -418,7 +420,7 @@
       <header class="dialog-head">
         <div>
           <h2 id="dlg-addons-title">Tools &amp; add-ons</h2>
-          <p class="dialog-kicker">Lightweight features run locally. Model downloads stay optional.</p>
+          <p class="dialog-kicker">Everything runs on your device. Models are downloaded once, only when you choose to install them.</p>
         </div>
         <button class="btn btn-icon dialog-close" type="button" data-close title="Close" aria-label="Close">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
@@ -427,23 +429,27 @@
       <div class="dialog-body addon-grid">
         <article class="addon-card" data-feature="silence">
           <div class="addon-copy"><span class="addon-tag">Built-in DSP</span><h3>Silence tools</h3><p>Boundary snapping and remove-silence detection.</p></div>
-          <div class="addon-meta"><span>1.2 KB</span><button class="btn btn-sm addon-action" type="button" data-addon="silence">Install</button></div>
+          <div class="addon-meta"><span class="addon-meta-size">1.2 KB</span><button class="btn btn-sm addon-action" type="button" data-addon="silence">Checking…</button></div>
         </article>
         <article class="addon-card" data-feature="levels">
-          <div class="addon-copy"><span class="addon-tag">Built-in DSP</span><h3>Level tools</h3><p>Normalize, gain, gate, fades, and clipping checks.</p></div>
-          <div class="addon-meta"><span>2.4 KB</span><button class="btn btn-sm addon-action" type="button" data-addon="levels">Install</button></div>
+          <div class="addon-copy"><span class="addon-tag">Built-in DSP</span><h3>Level tools</h3><p>Normalize, gate, fades, reverse, and clipping checks.</p></div>
+          <div class="addon-meta"><span class="addon-meta-size">2.4 KB</span><button class="btn btn-sm addon-action" type="button" data-addon="levels">Checking…</button></div>
         </article>
         <article class="addon-card" data-feature="vad">
-          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Smart voice activity</h3><p>Distinguishes speech from music and ambient noise.</p></div>
-          <div class="addon-meta"><span>~2.1 MB</span><button class="btn btn-sm addon-action" type="button" data-addon="vad">Coming soon</button></div>
+          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Smart voice activity</h3><p>Silero VAD marks speech regions so you can jump straight to the talking. Runs locally on CPU.</p></div>
+          <div class="addon-meta"><span class="addon-meta-size">~2.1 MB · MIT</span><button class="btn btn-sm addon-action" type="button" data-addon="vad">Checking…</button></div>
         </article>
         <article class="addon-card" data-feature="noise">
-          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Noise reduction</h3><p>UL-UNAS speech enhancement runs locally on the selected audio.</p></div>
-          <div class="addon-meta"><span>~0.8 MB · MIT</span><button class="btn btn-sm addon-action" type="button" data-addon="noise">Coming soon</button></div>
+          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Noise reduction</h3><p>UL-UNAS speech enhancement cleans up steady background noise in the selection or whole file. Reversible.</p></div>
+          <div class="addon-meta"><span class="addon-meta-size">~0.8 MB · MIT</span><button class="btn btn-sm addon-action" type="button" data-addon="noise">Checking…</button></div>
         </article>
         <article class="addon-card" data-feature="transcription">
-          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Speech transcription</h3><p>English speech recognition runs in your browser. Audio stays on your device; the model downloads on first use.</p></div>
-          <div class="addon-meta"><span>~41 MB</span><button class="btn btn-sm addon-action" type="button" data-addon="transcription">Coming soon</button></div>
+          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Speech transcription</h3><p>Whisper Tiny (English) — fast, lightweight transcripts with timestamps. Audio never leaves your device.</p></div>
+          <div class="addon-meta"><span class="addon-meta-size">~41 MB · Apache-2.0</span><button class="btn btn-sm addon-action" type="button" data-addon="transcription">Checking…</button></div>
+        </article>
+        <article class="addon-card" data-feature="transcription-base">
+          <div class="addon-copy"><span class="addon-tag">On-device model</span><h3>Speech transcription · Plus</h3><p>Whisper Base (English) — better accuracy on accents, background noise, and longer recordings. About 2× slower than Tiny.</p></div>
+          <div class="addon-meta"><span class="addon-meta-size">~80 MB · Apache-2.0</span><button class="btn btn-sm addon-action" type="button" data-addon="transcription-base">Checking…</button></div>
         </article>
       </div>
     </div>
@@ -461,8 +467,8 @@
       <div class="dialog-body about-body">
         <img class="about-mark" src="build/icon-256.png" width="44" height="44" alt="SlimTrim" aria-hidden="true">
         <p class="about-name">SlimTrim <span class="about-version">1.0.0</span></p>
-        <p class="about-desc">A super-lightweight, sample-precise audio trimmer. Zero dependencies, zero build step — everything runs locally in your browser.</p>
-        <p class="about-note">Audio editing runs locally. Browser transcription downloads its model on first use; audio is not uploaded.</p>
+        <p class="about-desc">A super-lightweight, sample-precise audio trimmer and editor. Local-first by design — your audio never leaves your device.</p>
+        <p class="about-note">Editing, AI models, and exports all run locally. Optional models are downloaded only when you install them, and transcription runs in the browser or desktop app without uploading audio.</p>
       </div>
     </div>
   </div>

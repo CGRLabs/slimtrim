@@ -11,7 +11,10 @@ contextBridge.exposeInMainWorld('slimtrimAddons', {
       if (onProgress) onProgress(progress);
     };
     ipcRenderer.on('addon-inference-progress', listener);
-    return ipcRenderer.invoke('addons:analyze', id, Array.from(pcm), sampleRate).finally(() => {
+    // Send the typed array directly (structured clone) instead of expanding it
+    // into a plain JS array, which is very slow for long recordings.
+    const samples = pcm instanceof Float32Array ? pcm : Float32Array.from(pcm);
+    return ipcRenderer.invoke('addons:analyze', id, samples, sampleRate).finally(() => {
       ipcRenderer.removeListener('addon-inference-progress', listener);
     });
   },
