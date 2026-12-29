@@ -1,0 +1,18 @@
+[package]
+name = "slimtrim-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description.workspace = true
+
+[[bin]]
+name = "slimtrim"
+path = "src/main.rs"
+
+[dependencies]
+slimtrim-core.workspace = true
+eframe.workspace = true
+egui.workspace = true
+rfd.workspace = true
+cpal.workspace = true

@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/slimtrim-core",
+    "crates/slimtrim-gui",
+    "crates/slimtrim-cli",
+]
+
+[workspace.package]
+version = "2.0.0-alpha.1"
+edition = "2024"
+license = "MIT"
+authors = ["CGRLabs"]
+description = "Local-first, sample-accurate audio trimmer in Rust"
+
+[workspace.dependencies]
+slimtrim-core = { path = "crates/slimtrim-core" }
+symphonia = { version = "0.6", features = ["all"] }
+cpal = "0.15"
+eframe = "0.31"
+egui = "0.31"
+rfd = "0.15"
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

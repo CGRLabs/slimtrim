@@ -1,3 +1,6 @@
+/target/
+**/*.rs.bk
+*.pdb
 node_modules/
 dist/
 web-dist/
@@ -5,5 +8,4 @@ build/*.log
 *.log
 .DS_Store
 Thumbs.db
-
 .workbuddy-ai/
